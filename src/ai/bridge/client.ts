@@ -2,7 +2,7 @@
  * Verbindung der App zum lokalen MCP-Server: nimmt Werkzeugaufrufe entgegen und führt sie aus.
  * Verbindet sich nur mit 127.0.0.1 und nur mit Token, baut sich bei Abbruch selbst wieder auf.
  */
-import type { AppToServer, ServerToApp } from '../../../shared/mcpBridge';
+import type { AppToServer, NotesSnapshot, ServerToApp } from '../../../shared/mcpBridge';
 
 export interface SocketLike {
   send(data: string): void;
@@ -24,6 +24,8 @@ export interface BridgeClientDeps {
   createSocket(url: string): SocketLike;
   run(name: string, input: unknown): Promise<CallResult>;
   world(): string;
+  /** Aktueller Notizen-Snapshot; fehlt er, werden keine Notizen gesendet. */
+  notes?(): NotesSnapshot;
   onStatus(state: 'off' | 'connecting' | 'connected' | 'rejected', detail?: string): void;
   retryMs?: number;
 }
@@ -31,6 +33,8 @@ export interface BridgeClientDeps {
 export interface BridgeClient {
   start(port: number, token: string): void;
   stop(): void;
+  /** Schickt den Notizen-Snapshot, falls verbunden (sonst kein Effekt). */
+  sendNotes(): void;
 }
 
 export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
@@ -38,6 +42,7 @@ export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active = false;
   let generation = 0;
+  let connected = false;
 
   const clearTimer = () => {
     if (timer) clearTimeout(timer);
@@ -66,7 +71,9 @@ export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
       }
       if (msg.type === 'welcome') {
         deps.onStatus('connected');
+        connected = true;
         send({ type: 'hello', world: deps.world() });
+        if (deps.notes) send({ type: 'notes', snapshot: deps.notes() });
       } else if (msg.type === 'call') {
         void deps
           .run(msg.name, msg.input)
@@ -77,6 +84,7 @@ export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
     s.onclose = (ev) => {
       if (gen !== generation) return;
       socket = null;
+      connected = false;
       if (ev.code === 4401) {
         deps.onStatus('rejected', 'Token falsch');
         return;
@@ -101,8 +109,13 @@ export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
       generation += 1;
       connect(port, token, generation);
     },
+    sendNotes() {
+      if (!connected || !socket || !deps.notes) return;
+      socket.send(JSON.stringify({ type: 'notes', snapshot: deps.notes() } satisfies AppToServer));
+    },
     stop() {
       active = false;
+      connected = false;
       generation += 1;
       clearTimer();
       const s = socket;

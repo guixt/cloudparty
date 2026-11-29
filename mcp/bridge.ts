@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { AppToServer, ServerToApp } from '../shared/mcpBridge';
+import type { AppToServer, NotesSnapshot, ServerToApp } from '../shared/mcpBridge';
 import type { AppResult, RpcBackend } from './rpc';
 
 export const CALL_TIMEOUT_MS = 120_000;
@@ -37,16 +37,35 @@ export function loadToken(file = join(homedir(), '.cloudparty-mcp', 'token')): s
 
 export interface Bridge extends RpcBackend {
   port: number;
+  notes(): NotesSnapshot | null;
   status(): { connected: boolean; world?: string };
   close(): void;
 }
 
-export function startBridge(opts: { port: number; token: string; log?: (msg: string) => void }): Promise<Bridge> {
+export const NOTES_FILE = join(homedir(), '.cloudparty-mcp', 'notes.json');
+const MAX_NOTES_BYTES = 4 * 1024 * 1024;
+
+function isSnapshot(s: unknown): s is NotesSnapshot {
+  const o = s as NotesSnapshot | null;
+  return !!o && typeof o === 'object' && Array.isArray(o.notes) && Array.isArray(o.wishes) && Array.isArray(o.recipes) && typeof o.playbook === 'string';
+}
+export function loadNotesCache(file = NOTES_FILE): NotesSnapshot | null {
+  try {
+    const s: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return isSnapshot(s) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export function startBridge(opts: { port: number; token: string; log?: (msg: string) => void; notesFile?: string }): Promise<Bridge> {
   const log = opts.log ?? (() => {});
   return new Promise((resolve, reject) => {
     const wss = new WebSocketServer({ host: '127.0.0.1', port: opts.port, maxPayload: 24 * 1024 * 1024 });
     let app: WebSocket | null = null;
     let world: string | undefined;
+    const notesFile = opts.notesFile ?? NOTES_FILE;
+    let notes: NotesSnapshot | null = loadNotesCache(notesFile);
     let nextId = 1;
     const pending = new Map<number, { resolve(r: AppResult): void; reject(e: Error): void; timer: NodeJS.Timeout }>();
 
@@ -92,7 +111,9 @@ export function startBridge(opts: { port: number; token: string; log?: (msg: str
           }
           if (typeof m.id !== 'number') return;
           const id = m.id;
-          if (m.type === 'rpc-status') {
+          if (m.type === 'rpc-notes') {
+            socket.send(JSON.stringify({ type: 'rpc-notes-result', id, snapshot: notes }));
+          } else if (m.type === 'rpc-status') {
             socket.send(JSON.stringify({ type: 'rpc-status-result', id, ...status() }));
           } else if (m.type === 'rpc-call' && typeof m.name === 'string') {
             callApp(m.name, m.input).then(
@@ -119,7 +140,18 @@ export function startBridge(opts: { port: number; token: string; log?: (msg: str
         } catch {
           return;
         }
-        if (msg.type === 'hello') world = typeof msg.world === 'string' ? msg.world.slice(0, 80) : undefined;
+        if (msg.type === 'notes') {
+          if (!isSnapshot(msg.snapshot)) return;
+          const text = JSON.stringify(msg.snapshot);
+          if (text.length > MAX_NOTES_BYTES) return;
+          notes = msg.snapshot;
+          try {
+            mkdirSync(join(notesFile, '..'), { recursive: true });
+            writeFileSync(notesFile, text, { mode: 0o600 });
+          } catch {
+            /* ohne Datei: Cache nur im Speicher */
+          }
+        } else if (msg.type === 'hello') world = typeof msg.world === 'string' ? msg.world.slice(0, 80) : undefined;
         else if (msg.type === 'result') {
           const p = pending.get(msg.id);
           if (!p) return;
@@ -144,6 +176,7 @@ export function startBridge(opts: { port: number; token: string; log?: (msg: str
         port: opts.port,
         status,
         callApp,
+        notes: () => notes,
         close() {
           failAll('Server beendet.');
           wss.close();
@@ -154,6 +187,7 @@ export function startBridge(opts: { port: number; token: string; log?: (msg: str
 }
 
 export interface Relay extends RpcBackend {
+  notes(): Promise<NotesSnapshot | null>;
   alive(): boolean;
   close(): void;
 }
@@ -192,6 +226,7 @@ export function connectRelay(opts: { port: number; token: string }): Promise<Rel
             const r = await request<{ connected: boolean; world?: string }>({ type: 'rpc-status' });
             return { connected: !!r.connected, ...(r.world ? { world: r.world } : {}) };
           },
+          notes: async () => (await request<{ snapshot: NotesSnapshot | null }>({ type: 'rpc-notes' })).snapshot ?? null,
           callApp: async (name, input) => {
             const r = await request<AppResult>({ type: 'rpc-call', name, input });
             return { ok: !!r.ok, content: String(r.content ?? ''), summary: r.summary, ...(r.image ? { image: r.image } : {}) };

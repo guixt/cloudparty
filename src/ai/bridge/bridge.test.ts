@@ -132,3 +132,30 @@ describe('Einstellungen', () => {
     setBridgeSettings({ token: ' a b ' });
   });
 });
+
+describe('Notizen-Snapshot', () => {
+  it('wird bei welcome und auf Anforderung gesendet, nicht ohne Verbindung', () => {
+    const sockets: FakeSocket[] = [];
+    const snap = { notes: [], wishes: [], recipes: [], playbook: '', updated: 1 };
+    const client = createBridgeClient({
+      createSocket: (u) => {
+        const s = new FakeSocket(u);
+        sockets.push(s);
+        return s;
+      },
+      run: async (): Promise<CallResult> => ({ ok: true, content: '', summary: '' }),
+      world: () => 'W',
+      notes: () => snap,
+      onStatus: () => {},
+    });
+    client.sendNotes();
+    client.start(8765, 'tok');
+    client.sendNotes();
+    expect(sockets[0].sent).toHaveLength(0);
+    sockets[0].recv({ type: 'welcome' });
+    expect(sockets[0].sent[1]).toEqual({ type: 'notes', snapshot: snap });
+    client.sendNotes();
+    expect(sockets[0].sent).toHaveLength(3);
+    client.stop();
+  });
+});
