@@ -106,8 +106,29 @@ function sanitizePatch(r: Rec): PatchParams {
   const cols = grid[0].length;
   if (cols < 2) throw new Error('Freiform: Das Gitter braucht mindestens 2 Spalten.');
   if (grid.some((row) => row.length !== cols)) throw new Error('Freiform: Alle Gitterzeilen müssen gleich viele Punkte haben.');
-  const maxDeg = Math.min(3, rows - 1, cols - 1);
-  const degree = Math.min(maxDeg, Math.round(num(r.degree, 'degree', 3, 1, 3))) as 1 | 2 | 3;
+  const degree = Math.min(3, cols - 1, Math.round(num(r.degree, 'degree', 3, 1, 3))) as 1 | 2 | 3;
+  const degreeV = Math.min(3, rows - 1, Math.round(num(r.degreeV, 'degreeV', degree, 1, 3))) as 1 | 2 | 3;
+  let weights: number[][] | undefined;
+  if (r.weights !== undefined && r.weights !== null) {
+    if (!Array.isArray(r.weights) || r.weights.length !== rows) throw new Error(`Freiform: weights braucht dieselbe Form wie grid (${rows} Zeilen × ${cols} Spalten).`);
+    weights = r.weights.map((row, i) => {
+      if (!Array.isArray(row) || row.length !== cols) throw new Error(`Freiform: weights[${i}] braucht ${cols} Zahlen.`);
+      return row.map((w, k) => req(w, `weights[${i}][${k}]`, 0.001, 1000));
+    });
+    if (weights.every((row) => row.every((w) => w === 1))) weights = undefined;
+  }
+  const knots = (v: unknown, name: string, n: number, p: number): number[] | undefined => {
+    if (v === undefined || v === null) return undefined;
+    const want = n + p + 1;
+    if (!Array.isArray(v) || v.length !== want) throw new Error(`Freiform: ${name} braucht genau ${want} Zahlen (Punkte + Grad + 1).`);
+    const k = v.map((x, i) => req(x, `${name}[${i}]`, -1e6, 1e6));
+    for (let i = 1; i < k.length; i++) if (k[i] < k[i - 1]) throw new Error(`Freiform: ${name} darf nicht fallen (Stelle ${i}).`);
+    if (!(k[n] > k[p])) throw new Error(`Freiform: ${name} hat keinen gültigen Bereich (Knoten ${p} und ${n} sind gleich).`);
+    for (let i = 0; i + p + 1 < k.length; i++) if (k[i + p + 1] === k[i] && i > 0 && i + p + 1 < k.length - 1) throw new Error(`Freiform: ${name}: kein Knoten darf öfter als Grad-mal (${p}) im Inneren vorkommen.`);
+    return k;
+  };
+  const knotsU = knots(r.knotsU, 'knotsU', cols, degree);
+  const knotsV = knots(r.knotsV, 'knotsV', rows, degreeV);
   let su = 24;
   let sv = 24;
   if (r.subdivisions !== undefined && r.subdivisions !== null) {
@@ -119,7 +140,12 @@ function sanitizePatch(r: Rec): PatchParams {
     if (su >= sv) su = Math.max(1, Math.floor(su / 2));
     else sv = Math.max(1, Math.floor(sv / 2));
   }
-  return { kind: 'patch', grid, degree, thickness: num(r.thickness, 'thickness', 0, 0, L.maxSize), subdivisions: [su, sv] };
+  const out: PatchParams = { kind: 'patch', grid, degree, thickness: num(r.thickness, 'thickness', 0, 0, L.maxSize), subdivisions: [su, sv] };
+  if (degreeV !== degree) out.degreeV = degreeV;
+  if (weights) out.weights = weights;
+  if (knotsU) out.knotsU = knotsU;
+  if (knotsV) out.knotsV = knotsV;
+  return out;
 }
 
 const CUT_EXAMPLE = '{"shape":"box","pos":[3,1,0],"size":[1.2,2.1,1],"rotY":0}';

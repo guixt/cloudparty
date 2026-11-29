@@ -33,3 +33,12 @@ describe('Freiform im Export', () => {
     expect(json.nodes.some((n: { name?: string }) => n.name === 'Bogenwand')).toBe(true);
   });
 });
+
+describe('Freiform-Parameter in den Extras', () => {
+  it('cp_freeform enthält den state als JSON', async () => {
+    const { entityExtras } = await import('./gltf');
+    const state = { kind: 'patch', grid: [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]], weights: [[1, 0.7], [1, 1]] };
+    const x = entityExtras({ id: 'a', ref: 'EntitySpec.freeform', state, transform: { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1] } } as EntitySpec);
+    expect(JSON.parse(String(x.cp_freeform))).toEqual(state);
+  });
+});

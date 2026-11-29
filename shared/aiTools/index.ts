@@ -89,6 +89,8 @@ export const TOOL_ORDER: readonly AiToolName[] = [
   'recipe_run',
   'recipe_list',
   'recipe_remove',
+  'add_nurbs_shape',
+  'get_freeform',
 ];
 
 function assemble(): AiToolDefinition[] {

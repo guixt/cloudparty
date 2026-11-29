@@ -3,7 +3,7 @@
  * Jede Freiform ist ein Objekt (ref EntitySpec.freeform) mit Parametern im `state`; das Netz entsteht im Client.
  */
 import { AI_LIMITS } from '../../../shared/aiTools';
-import { FREEFORM_LIMITS, FREEFORM_REF, freeformBounds, sanitizeFreeformState, type CutOp, type FreeformState, type PathPoint, type Vec2, type Vec3 as FVec3 } from '../../../shared/freeform';
+import { FREEFORM_LIMITS, FREEFORM_REF, NURBS_SHAPES, freeformBounds, nurbsShape, sanitizeFreeformState, type NurbsShape, type PatchParams, type CutOp, type FreeformState, type PathPoint, type Vec2, type Vec3 as FVec3 } from '../../../shared/freeform';
 import { newEntityId, type EntitySpec, type Vec3 } from '../../../shared/types';
 import { describeOpening, nameOpenings, openingsOfGroup, saveOpenings, type OpeningInfo } from './anchors';
 import { rotateVec } from './buildGeometry';
@@ -251,6 +251,10 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     const position = coord(input.position, 'position');
     const draft: Record<string, unknown> = { kind: 'patch', grid };
     if (input.degree !== undefined) draft.degree = int(input.degree, 'degree', 1, 3);
+    if (input.degree_v !== undefined) draft.degreeV = int(input.degree_v, 'degree_v', 1, 3);
+    if (input.weights !== undefined) draft.weights = input.weights;
+    if (input.knots_u !== undefined) draft.knotsU = input.knots_u;
+    if (input.knots_v !== undefined) draft.knotsV = input.knots_v;
     if (input.thickness !== undefined) draft.thickness = num(input.thickness, 'thickness', 0, 5);
     const state = checked(draft);
     await reserveEntities(ctx, counters, 1, 'diese Fläche');
@@ -288,6 +292,51 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     return ok(`Wellenwand angelegt, id="${entity.id}", ${round(length)} m lang.${boundsText(state, entity.transform.pos)}`, `${name} gebaut (${round(length)} m)`, true);
   },
 
+  async add_nurbs_shape(input, ctx, counters) {
+    const shape = str(input.shape, 'shape', 20) as NurbsShape;
+    if (!NURBS_SHAPES.includes(shape)) fail(`shape muss eines von ${NURBS_SHAPES.join(', ')} sein.`);
+    const radius = num(input.radius, 'radius', 0.05, AI_LIMITS.maxSize / 2);
+    const params = nurbsShape({
+      shape,
+      radius,
+      radiusZ: input.radius_z === undefined ? undefined : num(input.radius_z, 'radius_z', 0.05, AI_LIMITS.maxSize / 2),
+      height: input.height === undefined ? undefined : num(input.height, 'height', 0.05, AI_LIMITS.maxSize),
+      tube: input.tube_radius === undefined ? undefined : num(input.tube_radius, 'tube_radius', 0.01, radius),
+      topRadius: input.top_radius === undefined ? undefined : num(input.top_radius, 'top_radius', 0, AI_LIMITS.maxSize / 2),
+      thickness: input.thickness === undefined ? 0 : num(input.thickness, 'thickness', 0, 5),
+    });
+    const state = checked(params);
+    const position = coord(input.position, 'position');
+    await reserveEntities(ctx, counters, 1, 'diese Form');
+    const label: Record<NurbsShape, string> = { kugel: 'Kugel', kuppel: 'Kuppel', zylinder: 'Zylinder', kegel: 'Kegel', torus: 'Torus', kapsel: 'Kapsel' };
+    const name = nameOf(input, label[shape]);
+    const entity = makeFreeform(input, position, state, name);
+    ctx.store.getState().addEntity(entity, opts);
+    counters.newEntities += 1;
+    return ok(`${label[shape]} (NURBS, exakt rund) angelegt, id="${entity.id}". Fußpunkt = Mitte der Unterseite. Ändern: update_freeform (grid, weights …) oder update_entity (Lage, Drehung, Skalierung).${boundsText(state, position)}`, `${name} gebaut`, true);
+  },
+
+  get_freeform(input, ctx) {
+    const { targets } = resolveTargets(ctx, input.id);
+    const forms = targets.filter((e) => e.ref === FREEFORM_REF && e.state).slice(0, 8);
+    if (forms.length === 0) fail('Kein Freiform-Objekt gefunden (Objekt- oder Gruppen-id einer Freiform angeben).');
+    const r4 = (n: number) => Math.round(n * 10000) / 10000;
+    const out = forms.map((e) => {
+      const state = sanitizeFreeformState(e.state);
+      const t = e.transform;
+      const toWorld = (p: FVec3): FVec3 => {
+        const s: FVec3 = [p[0] * t.scale[0], p[1] * t.scale[1], p[2] * t.scale[2]];
+        const q = rotateVec(t.rot, s);
+        return [q[0] + t.pos[0], q[1] + t.pos[1], q[2] + t.pos[2]];
+      };
+      const blender = (p: FVec3): FVec3 => [r4(-p[0]), r4(-p[2]), r4(p[1])];
+      const item: Record<string, unknown> = { id: e.id, name: e.name, transform: t, state };
+      if (state.kind === 'patch') item.blender = blenderNurbs(state, (p) => blender(toWorld(p)));
+      return item;
+    });
+    return ok(`<freiform_daten>\n${JSON.stringify(out)}\n</freiform_daten>\nKoordinaten in state sind lokal (Babylon, y oben). "blender" enthält dieselbe Fläche in Blender-Weltkoordinaten (x = −x, y = −z, z = y): points[v][u] = [x, y, z, w], order = Grad + 1, knots wie in Cloudparty; knot_mode sagt, ob Blender die Knoten exakt kennt (endpoint oder bezier) oder nicht (dann besser das Netz der .glb nutzen).`, `${forms.length} Freiform(en) gelesen`, false);
+  },
+
   update_freeform(input, ctx) {
     const { targets, isGroup } = resolveTargets(ctx, input.id);
     const changes = input.changes === undefined ? {} : obj(input.changes, 'changes');
@@ -315,6 +364,7 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
       startDeg: [-3600, 3600],
       ellipse: [0.1, 10],
       degree: [1, 3],
+      degreeV: [1, 3],
     };
     for (const [key, [lo, hi]] of Object.entries(ranges)) if (changes[key] !== undefined) num(changes[key], `changes.${key}`, lo, hi);
     // Erst alle prüfen, dann schreiben: bei einem Fehler bleibt die Welt unverändert.
@@ -335,3 +385,42 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     return ok(next.length === 1 ? `Freiform geändert, id="${next[0].e.id}".${boundsText(next[0].state, next[0].e.transform.pos)}${note}` : `${next.length} Freiformen geändert.${note}`, next.length === 1 ? `${label} geändert` : `${next.length} Freiformen geändert`, true);
   },
 });
+
+/** Gleiche Knoten bis auf Rundung. */
+const sameKnots = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
+/** Blender kennt nur bestimmte Knotenarten: „endpoint“ (geklemmt gleichförmig) und „bezier“ (innere Knoten mit Vielfachheit Grad). */
+export function blenderKnotMode(knots: number[], n: number, p: number): 'endpoint' | 'bezier' | 'nicht_darstellbar' {
+  const lo = knots[p];
+  const hi = knots[n];
+  const norm = knots.map((k) => (k - lo) / (hi - lo));
+  const clamped: number[] = [];
+  for (let i = 0; i < n + p + 1; i++) clamped.push(i <= p ? 0 : i >= n ? 1 : (i - p) / (n - p));
+  if (sameKnots(norm, clamped)) return 'endpoint';
+  if ((n - 1) % p === 0) {
+    const segs = (n - 1) / p;
+    const bez: number[] = [];
+    for (let i = 0; i <= p; i++) bez.push(0);
+    for (let s = 1; s < segs; s++) for (let i = 0; i < p; i++) bez.push(s / segs);
+    for (let i = 0; i <= p; i++) bez.push(1);
+    if (sameKnots(norm, bez)) return 'bezier';
+  }
+  return 'nicht_darstellbar';
+}
+
+function blenderNurbs(state: PatchParams, map: (p: FVec3) => FVec3) {
+  const rows = state.grid.length;
+  const cols = state.grid[0].length;
+  const du = Math.min(state.degree ?? 3, cols - 1);
+  const dv = Math.min(state.degreeV ?? state.degree ?? 3, rows - 1);
+  const ku = state.knotsU ?? Array.from({ length: cols + du + 1 }, (_, i) => (i <= du ? 0 : i >= cols ? 1 : (i - du) / (cols - du)));
+  const kv = state.knotsV ?? Array.from({ length: rows + dv + 1 }, (_, i) => (i <= dv ? 0 : i >= rows ? 1 : (i - dv) / (rows - dv)));
+  return {
+    points: state.grid.map((row, r) => row.map((p, c) => [...map(p), state.weights?.[r][c] ?? 1])),
+    order_u: du + 1,
+    order_v: dv + 1,
+    knots_u: ku,
+    knots_v: kv,
+    knot_mode_u: blenderKnotMode(ku, cols, du),
+    knot_mode_v: blenderKnotMode(kv, rows, dv),
+  };
+}

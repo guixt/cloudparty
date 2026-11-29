@@ -47,11 +47,24 @@ export interface SweepParams {
   wave?: { amplitude: number; length: number };
 }
 
-/** Kontrollpunkt-Fläche: Gitter `grid[zeile][spalte]` aus Kontrollpunkten (Bézier/B-Spline, Grad 1–3). */
+/**
+ * Kontrollpunkt-Fläche (NURBS): Gitter `grid[zeile][spalte]` aus Kontrollpunkten. Spalte = u, Zeile = v.
+ * Ohne `weights`/`knots*` eine B-Spline mit geklemmten, gleichförmigen Knoten (bei Grad = n−1 eine Bézier-Fläche);
+ * mit Gewichten rational (exakte Kreise, Kugeln, Tori). Knotenvektoren haben die Länge n + Grad + 1, nicht fallend.
+ */
 export interface PatchParams {
   kind: 'patch';
   grid: Vec3[][];
+  /** Grad in u (Spalten) und – ohne `degreeV` – auch in v. */
   degree?: 1 | 2 | 3;
+  /** Grad in v (Zeilen), Standard = degree. */
+  degreeV?: 1 | 2 | 3;
+  /** Gewichte je Kontrollpunkt (gleiche Form wie grid, > 0); fehlt = alle 1. */
+  weights?: number[][];
+  /** Knotenvektor in u (Länge Spalten + degree + 1); fehlt = geklemmt gleichförmig. */
+  knotsU?: number[];
+  /** Knotenvektor in v (Länge Zeilen + degreeV + 1). */
+  knotsV?: number[];
   /** Dicke (Rückseite + Rand); 0 = einseitige Fläche. */
   thickness?: number;
   /** Unterteilung [u, v] des Ergebnisnetzes (Standard [24, 24]). */

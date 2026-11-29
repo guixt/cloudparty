@@ -85,7 +85,11 @@ export const freeformToolDefs: AiToolDefinition[] = [
       type: 'object',
       properties: {
         grid: { type: 'array', minItems: 2, maxItems: FREEFORM_LIMITS.maxGrid, items: { type: 'array', minItems: 2, maxItems: FREEFORM_LIMITS.maxGrid, items: vec3 } },
-        degree: { enum: [1, 2, 3] },
+        degree: { enum: [1, 2, 3], description: 'Grad in u (Spalten); ohne degree_v auch in v' },
+        degree_v: { enum: [1, 2, 3], description: 'Grad in v (Zeilen)' },
+        weights: { type: 'array', description: 'NURBS-Gewichte, gleiche Form wie grid (Zahlen > 0, Standard 1). Gewicht 0,7071 an Eckpunkten macht exakte Kreisbögen.', items: { type: 'array', items: { type: 'number' } } },
+        knots_u: { type: 'array', items: { type: 'number' }, description: 'Knotenvektor u (Länge Spalten + degree + 1, nicht fallend); fehlt = geklemmt gleichförmig' },
+        knots_v: { type: 'array', items: { type: 'number' }, description: 'Knotenvektor v (Länge Zeilen + degree_v + 1)' },
         thickness: { type: 'number', minimum: 0, maximum: 5 },
         position: vec3,
         name: { type: 'string', maxLength: 80 },
@@ -116,6 +120,33 @@ export const freeformToolDefs: AiToolDefinition[] = [
     mutates: true,
   },
   {
+    name: 'add_nurbs_shape',
+    description: `Exakt runde Grundform als NURBS-Fläche (rationale Kreise, kein Vieleck): kugel, kuppel, zylinder, kegel, torus, kapsel. \`position\` = Mitte der Unterseite. \`radius\` (Torus: bis zur Rohrmitte), \`radius_z\` für ovale Formen, \`height\` (Zylinder/Kegel/Kapsel; Kugel/Kuppel: Höhe der Wölbung), \`tube_radius\` (Torus), \`top_radius\` (Kegelstumpf), \`thickness\` (Schale). Ovale Wanne: kuppel mit radius 1, radius_z 0.6, height 0.5, thickness 0.05, danach update_entity rotation 180° um x. Danach mit update_freeform (grid/weights) frei verformbar.`,
+    input_schema: {
+      type: 'object',
+      properties: {
+        shape: { enum: ['kugel', 'kuppel', 'zylinder', 'kegel', 'torus', 'kapsel'] },
+        radius: { type: 'number', minimum: 0.05, maximum: 100 },
+        radius_z: { type: 'number', minimum: 0.05, maximum: 100 },
+        height: { type: 'number', minimum: 0.05, maximum: 200 },
+        tube_radius: { type: 'number', minimum: 0.01, maximum: 100 },
+        top_radius: { type: 'number', minimum: 0, maximum: 100 },
+        thickness: { type: 'number', minimum: 0, maximum: 5 },
+        position: vec3,
+        name: { type: 'string', maxLength: 80 },
+        material,
+      },
+      required: ['shape', 'radius', 'position'],
+    },
+    mutates: true,
+  },
+  {
+    name: 'get_freeform',
+    description: 'Liest die genauen Parameter einer Freiform (Objekt- oder Gruppen-id): lokaler state und bei Flächen zusätzlich die NURBS-Daten in Blender-Weltkoordinaten (Kontrollpunkte mit Gewicht, Ordnung, Knoten, ob Blender die Knotenart exakt kennt). Zum Nachbauen in Blender (z. B. per Blender-MCP) oder vor einer Änderung mit update_freeform.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    mutates: false,
+  },
+  {
     name: 'update_freeform',
     description:
       'Ändert eine Freiform nachträglich (aus add_curved_wall/add_lathe/add_surface/add_wavy_wall). `id` = Objekt- oder Gruppen-id. `changes` = nur die Felder, die sich ändern. Schnitte (Türen, Fenster): `add_cuts` HÄNGT an die vorhandenen an (empfohlen), `changes.cuts` ERSETZT alle. Schnitt = {"shape":"box","pos":[x,y,z],"size":[Breite,Höhe,Tiefe],"rotY":0}; shape box|cylinder|sphere, pos = Mitte in m relativ zum Fußpunkt der Freiform (mit `cuts_in_world: true` in Weltkoordinaten), size in m (Zylinder: [Durchmesser, Höhe, Durchmesser]). Beispiele: add_cuts [{"shape":"box","pos":[1,1.5,0],"size":[1.2,1.2,1]}]; changes {"height":4}. Lage/Farbe/Name: update_entity.',
@@ -125,7 +156,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         id: { type: 'string' },
         changes: {
           type: 'object',
-          description: 'Nur geänderte Felder. Wand: path, height, heightEnd, thickness, y0, closedPath, wave. Drehkörper: profile, sweepDeg, startDeg, ellipse. Fläche: grid, degree, thickness. Alle: cuts.',
+          description: 'Nur geänderte Felder. Wand: path, height, heightEnd, thickness, y0, closedPath, wave. Drehkörper: profile, sweepDeg, startDeg, ellipse. Fläche: grid, degree, degreeV, weights, knotsU, knotsV, thickness. Alle: cuts.',
           properties: {
             path: { type: 'array', maxItems: FREEFORM_LIMITS.maxPoints, items: { type: 'object', properties: { p: xz, bulge: { type: 'number' } }, required: ['p'] }, description: '{p:[x,z], bulge?}' },
             height: { type: 'number' },
@@ -140,6 +171,10 @@ export const freeformToolDefs: AiToolDefinition[] = [
             ellipse: { type: 'number' },
             grid: { type: 'array', maxItems: FREEFORM_LIMITS.maxGrid, items: { type: 'array', items: vec3 }, description: 'Zeilen × Spalten aus [x,y,z]' },
             degree: { type: 'integer', minimum: 1, maximum: 3 },
+            degreeV: { type: 'integer', minimum: 1, maximum: 3 },
+            weights: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
+            knotsU: { type: 'array', items: { type: 'number' } },
+            knotsV: { type: 'array', items: { type: 'number' } },
             cuts: { type: 'array', maxItems: FREEFORM_LIMITS.maxCuts, items: cutSchema, description: 'ERSETZT alle; hinzufügen: add_cuts' },
           },
         },

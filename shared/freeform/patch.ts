@@ -13,25 +13,30 @@ import { FREEFORM_LIMITS, type MeshData, type PatchParams, type Vec3 } from './t
 
 const DEFAULT_SUBDIV = 24;
 
-/** Gewichte aller n Kontrollpunkte für Parameter t in [0,1] (Cox–de-Boor, geklemmte Knoten). */
-function basisWeights(n: number, degree: number, t: number): number[] {
-  const p = degree;
+/** Geklemmter, gleichförmiger Knotenvektor auf [0, 1] für n Kontrollpunkte und Grad p. */
+export function clampedKnots(n: number, p: number): number[] {
   const knots: number[] = [];
-  const inner = n - p; // Anzahl Knotenintervalle
-  for (let i = 0; i < n + p + 1; i++) {
-    if (i <= p) knots.push(0);
-    else if (i >= n) knots.push(1);
-    else knots.push((i - p) / inner);
-  }
+  const inner = n - p;
+  for (let i = 0; i < n + p + 1; i++) knots.push(i <= p ? 0 : i >= n ? 1 : (i - p) / inner);
+  return knots;
+}
+
+/** Basisfunktionen aller n Kontrollpunkte am Parameter t (Cox–de Boor). t läuft über den gültigen Bereich [knots[p], knots[n]]. */
+export function basisWeights(n: number, degree: number, t: number, knotsIn?: number[]): number[] {
+  const p = degree;
+  const knots = knotsIn ?? clampedKnots(n, p);
+  const lo = knots[p];
+  const hi = knots[n];
+  const u = lo + (hi - lo) * Math.min(1, Math.max(0, t));
   let span = p;
-  while (span < n - 1 && t >= knots[span + 1]) span++;
+  while (span < n - 1 && u >= knots[span + 1]) span++;
   const N = new Array<number>(p + 1).fill(0);
   const left = new Array<number>(p + 1).fill(0);
   const right = new Array<number>(p + 1).fill(0);
   N[0] = 1;
   for (let j = 1; j <= p; j++) {
-    left[j] = t - knots[span + 1 - j];
-    right[j] = knots[span + j] - t;
+    left[j] = u - knots[span + 1 - j];
+    right[j] = knots[span + j] - u;
     let saved = 0;
     for (let r = 0; r < j; r++) {
       const d = right[r + 1] + left[j - r];
@@ -88,8 +93,12 @@ export function buildPatch(params: PatchParams): MeshData {
   const rows = grid.length;
   const cols = grid[0].length;
   const deg = params.degree === 1 || params.degree === 2 || params.degree === 3 ? params.degree : 3;
+  const degVIn = params.degreeV === 1 || params.degreeV === 2 || params.degreeV === 3 ? params.degreeV : deg;
   const degU = Math.min(deg, cols - 1);
-  const degV = Math.min(deg, rows - 1);
+  const degV = Math.min(degVIn, rows - 1);
+  const knotsU = params.knotsU && params.knotsU.length === cols + degU + 1 ? params.knotsU : undefined;
+  const knotsV = params.knotsV && params.knotsV.length === rows + degV + 1 ? params.knotsV : undefined;
+  const W = params.weights;
   let su = clampSub(params.subdivisions?.[0]);
   let sv = clampSub(params.subdivisions?.[1]);
   const thickness = params.thickness ?? 0;
@@ -105,42 +114,57 @@ export function buildPatch(params: PatchParams): MeshData {
   const nv = sv + 1;
   const wu: number[][] = [];
   const wv: number[][] = [];
-  for (let i = 0; i < nu; i++) wu.push(basisWeights(cols, degU, i / su));
-  for (let j = 0; j < nv; j++) wv.push(basisWeights(rows, degV, j / sv));
+  for (let i = 0; i < nu; i++) wu.push(basisWeights(cols, degU, i / su, knotsU));
+  for (let j = 0; j < nv; j++) wv.push(basisWeights(rows, degV, j / sv, knotsV));
 
-  // Positionen der Vorderseite: Index j * nu + i (j = v/Zeile, i = u/Spalte).
+  // Positionen der Vorderseite (rational: homogene Summe mit Gewichten): Index j * nu + i (j = v/Zeile, i = u/Spalte).
   const P: Vec3[] = new Array(nu * nv);
   for (let j = 0; j < nv; j++) {
-    const colPts: Vec3[] = [];
-    for (let c = 0; c < cols; c++) {
-      let x = 0, y = 0, z = 0;
-      for (let r = 0; r < rows; r++) {
-        const w = wv[j][r];
-        if (w === 0) continue;
-        const g = grid[r][c];
-        x += w * g[0]; y += w * g[1]; z += w * g[2];
-      }
-      colPts.push([x, y, z]);
-    }
     for (let i = 0; i < nu; i++) {
-      let x = 0, y = 0, z = 0;
-      for (let c = 0; c < cols; c++) {
-        const w = wu[i][c];
-        if (w === 0) continue;
-        x += w * colPts[c][0]; y += w * colPts[c][1]; z += w * colPts[c][2];
+      let x = 0, y = 0, z = 0, h = 0;
+      for (let r = 0; r < rows; r++) {
+        const bv = wv[j][r];
+        if (bv === 0) continue;
+        for (let c = 0; c < cols; c++) {
+          const bu = wu[i][c];
+          if (bu === 0) continue;
+          const g = grid[r][c];
+          const b = bu * bv * (W ? W[r][c] : 1);
+          x += b * g[0]; y += b * g[1]; z += b * g[2]; h += b;
+        }
       }
-      P[j * nu + i] = [x, y, z];
+      P[j * nu + i] = h > 1e-12 ? [x / h, y / h, z / h] : [x, y, z];
     }
   }
 
-  // Glatte Normalen aus Differenzen der Nachbarn: n = dv × du.
+  // Glatte Normalen aus Differenzen der Nachbarn: n = dv × du. An entarteten Stellen (Pole einer Kugel, Spitze eines Kegels)
+  // fällt eine Richtung weg; dort wird die Normale aus der nächsten Nachbarreihe gemittelt.
   const at = (i: number, j: number): Vec3 => P[j * nu + i];
   const N: Vec3[] = new Array(nu * nv);
+  const raw = (i: number, j: number): Vec3 => {
+    const du = sub(at(Math.min(i + 1, nu - 1), j), at(Math.max(i - 1, 0), j));
+    const dv = sub(at(i, Math.min(j + 1, nv - 1)), at(i, Math.max(j - 1, 0)));
+    return cross(dv, du);
+  };
+  const scale = Math.max(1e-9, ...P.map((q) => Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2])));
+  const tiny = (v: Vec3) => len(v) < 1e-9 * scale * scale;
   for (let j = 0; j < nv; j++) {
     for (let i = 0; i < nu; i++) {
-      const du = sub(at(Math.min(i + 1, nu - 1), j), at(Math.max(i - 1, 0), j));
-      const dv = sub(at(i, Math.min(j + 1, nv - 1)), at(i, Math.max(j - 1, 0)));
-      N[j * nu + i] = norm(cross(dv, du));
+      let n = raw(i, j);
+      if (tiny(n)) {
+        const jn = j === 0 ? Math.min(1, nv - 1) : j === nv - 1 ? Math.max(nv - 2, 0) : j;
+        const acc: Vec3 = [0, 0, 0];
+        for (let k = 0; k < nu; k++) {
+          const m = norm(raw(k, jn), [0, 0, 0]);
+          acc[0] += m[0]; acc[1] += m[1]; acc[2] += m[2];
+        }
+        n = tiny(acc) ? n : acc;
+        if (tiny(n)) {
+          const iu = i === 0 ? Math.min(1, nu - 1) : i === nu - 1 ? Math.max(nu - 2, 0) : i;
+          n = raw(iu, j);
+        }
+      }
+      N[j * nu + i] = norm(n);
     }
   }
 

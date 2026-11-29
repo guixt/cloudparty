@@ -62,6 +62,8 @@ export function entityExtras(e: EntitySpec): Record<string, unknown> {
     ...(e.material?.preset ? { cp_preset: e.material.preset } : {}),
     ...(e.script ? { cp_has_script: true } : {}),
     ...(e.media?.kind ? { cp_media: e.media.kind } : {}),
+    // Freiform: Parameter (NURBS-Gitter, Gewichte, Knoten …) als JSON, damit Blender-Skripte oder Blender-MCP die Form exakt nachbauen können.
+    ...(e.ref === 'EntitySpec.freeform' && e.state ? { cp_freeform: JSON.stringify(e.state) } : {}),
   };
 }
 

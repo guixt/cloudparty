@@ -67,9 +67,11 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['recipe_run', true],
   ['recipe_list', false],
   ['recipe_remove', false],
+  ['add_nurbs_shape', true],
+  ['get_freeform', false],
 ];
-const EXPECTED_JSON_LENGTH = 64883;
-const EXPECTED_JSON_SHA256 = '9ee9c1fc7b844c78fe60a705e2acb41b9e8bc9bbb687666ed69617a43437d81c';
+const EXPECTED_JSON_LENGTH = 67919;
+const EXPECTED_JSON_SHA256 = '2de4e69517189677a25aca3cb3ba03c68ab6f3666fd0fc5d1d90bc442a454cb7';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

@@ -8,6 +8,7 @@ import { meshBounds } from './util';
 
 export * from './types';
 export { sanitizeFreeformState } from './sanitize';
+export { nurbsShape, NURBS_SHAPES, type NurbsShape, type NurbsShapeOptions } from './nurbsShapes';
 export { boxMeshData, meshBounds } from './util';
 
 /** Netz (ohne Schnitte; Schnitte wendet `applyCuts` im Client auf das Babylon-Netz an). */

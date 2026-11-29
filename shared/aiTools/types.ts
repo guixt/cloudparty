@@ -59,7 +59,9 @@ export type AiToolName =
   | 'recipe_save'
   | 'recipe_run'
   | 'recipe_list'
-  | 'recipe_remove';
+  | 'recipe_remove'
+  | 'add_nurbs_shape'
+  | 'get_freeform';
 
 export interface AiToolDefinition {
   name: AiToolName;

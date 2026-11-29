@@ -22,3 +22,12 @@ Grenzen stehen in `FREEFORM_LIMITS` (`shared/freeform/types.ts`): höchstens 200
 - Maße und Überschneidungen: `get_bounds`, `check_overlaps`, `place_relative`, `verify` nutzen die Hülle aus `freeformBounds`; bei gekrümmten Formen ist sie grob, deshalb melden Überschneidungen mit Freiformen erst ab 0,15 m Tiefe.
 - Export nach Blender: Das Netz kommt als normales Mesh in die `.glb` (kein NURBS).
 - Grenzen: Die KI muss Kurven in Zahlen beschreiben; hohe Werkzeuge („Pfad mit Pfeilhöhe“) helfen dabei. Der Look bleibt Echtzeit-PBR.
+
+## NURBS (rationale Flächen)
+
+Kontrollpunkt-Flächen (`kind: 'patch'`) sind echte NURBS: neben `grid` und `degree` gibt es `degreeV`, `weights` (Gewichte je Punkt) und `knotsU`/`knotsV` (Knotenvektoren, Länge Punkte + Grad + 1). Ohne Gewichte/Knoten bleibt alles wie bisher (geklemmte B-Spline).
+
+- **Exakte runde Grundformen:** KI-Werkzeug `add_nurbs_shape` (kugel, kuppel, zylinder, kegel, torus, kapsel; oval über `radius_z`). Kreise aus 9 Kontrollpunkten, Grad 2, Gewichte 1 / √2⁄2, Knoten `[0,0,0,¼,¼,½,½,¾,¾,1,1,1]` – mathematisch exakt, nicht vieleckig. Rechnung: `shared/freeform/nurbsShapes.ts`.
+- **Lesen / Blender:** `get_freeform` liefert den lokalen `state` und für Flächen die NURBS-Daten in Blender-Weltkoordinaten (`points[v][u] = [x, y, z, w]`, `order_u/v`, Knoten, `knot_mode_u/v`: `endpoint` oder `bezier`, wenn Blender die Knoten exakt darstellen kann). Claude Desktop kann damit per Blender-MCP eine echte NURBS-Fläche nachbauen.
+- **Export:** Die .glb enthält weiter das Netz; zusätzlich steht der Parametersatz als JSON in der Knoteneigenschaft `cp_freeform` (in Blender: Objekteigenschaften › Benutzerdefiniert).
+- **Grenzen:** Blender kennt keine beliebigen Knotenvektoren (nur gleichförmig, Endpunkt, Bézier); `knot_mode = nicht_darstellbar` heißt: dort das Netz verwenden. Der Nachbau in Blender ist nicht automatisiert getestet.
