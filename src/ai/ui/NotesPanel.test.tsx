@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
 import { getNotesMode, getReflect, setNotesMode, setReflect } from '../core/settings';
 import { NotesPanel } from './NotesPanel';
+
+vi.mock('../knowledge', () => ({ PLAYBOOK_NOTES: [] }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;

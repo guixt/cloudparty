@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
@@ -9,6 +9,8 @@ import { buildSystemPrompt } from './prompt';
 import { MAX_SUMMARY_ENTITIES, buildWorldSummary } from './summary';
 import { executeTool, validateScript, type RunCounters } from './tools';
 import { installLocalStorage, mockFetch, textResponse, toolResponse } from './testUtils';
+
+vi.mock('../knowledge', () => ({ PLAYBOOK_NOTES: [] }));
 
 const KEY = 'sk-ant-SECRET-abcdef';
 

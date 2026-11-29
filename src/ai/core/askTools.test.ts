@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { installLocalStorage } from './testUtils';
 import { ASK_LIMITS } from '../../../shared/aiTools/ask';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
@@ -8,6 +9,10 @@ import { promptAskSection } from './promptAsk';
 import { ASK_MCP_HINT, ASK_NONE_TEXT } from './askTools';
 import { TOOL_TIMEOUT_MS } from './loop';
 import { executeTool, type RunCounters } from './tools';
+
+beforeEach(() => {
+  installLocalStorage();
+});
 
 function setup(ask?: (r: AskRequest) => Promise<AskAnswer | null>) {
   const bus = new EventBus();

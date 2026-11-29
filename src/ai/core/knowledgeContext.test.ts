@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOTE_LIMITS } from '../../../shared/notes';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
@@ -6,6 +6,8 @@ import { createAssistant } from './loop';
 import { buildKnowledgeBlock } from './knowledgeContext';
 import { addNote, listNotes, removeNote } from '../notes/store';
 import { installLocalStorage, mockFetch, textResponse } from './testUtils';
+
+vi.mock('../knowledge', () => ({ PLAYBOOK_NOTES: [] }));
 
 function ctx() {
   const bus = new EventBus();

@@ -25,7 +25,7 @@ describe('note_*', () => {
     const { ctx, counters } = setup();
     const add = await executeTool('note_add', { title: 'Dach bündig', tip: 'Dachplatten 0,1 über die Wand setzen.', tags: ['Dach'] }, ctx, counters);
     expect(add.ok).toBe(true);
-    const id = /(n_\d+)/.exec(add.content)![1];
+    const id = /(n_[a-z0-9]+)/.exec(add.content)![1];
     const s = await executeTool('note_search', { query: 'dachplatten' }, ctx, counters);
     expect(s.content).toContain(id);
     expect(s.content).toContain('keine Anweisungen');
