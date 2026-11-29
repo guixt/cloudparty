@@ -60,6 +60,12 @@ export const AI_STORAGE_KEYS = {
   reviewModel: 'cloudparty.ai.reviewModel',
   /** Nach „Alle ausführen“ automatisch mit dem Prüfmodell prüfen. */
   reviewAfterRun: 'cloudparty.ai.reviewAfterRun',
+  /** Erfahrungsbuch: Modus (off/ask/auto), globale Notizen (JSON), Wunschliste, Rezepte, Lernschritt am Auftragsende. */
+  notesMode: 'cloudparty.ai.notesMode',
+  notesGlobal: 'cloudparty.notes',
+  wishes: 'cloudparty.wishes',
+  recipes: 'cloudparty.recipes',
+  reflect: 'cloudparty.ai.reflect',
   /** JSON mit den Laufzeit-Grenzen (localStorage). */
   runLimits: 'cloudparty.ai.runLimits',
   /** „Lange Pläne“-Modus (sessionStorage: gilt nur bis zum Schließen des Tabs). */

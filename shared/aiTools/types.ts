@@ -48,7 +48,18 @@ export type AiToolName =
   | 'add_wavy_wall'
   | 'update_freeform'
   | 'plan_connect'
-  | 'plan_edit';
+  | 'plan_edit'
+  | 'note_add'
+  | 'note_search'
+  | 'note_feedback'
+  | 'note_update'
+  | 'note_remove'
+  | 'ask_user'
+  | 'tool_wish'
+  | 'recipe_save'
+  | 'recipe_run'
+  | 'recipe_list'
+  | 'recipe_remove';
 
 export interface AiToolDefinition {
   name: AiToolName;

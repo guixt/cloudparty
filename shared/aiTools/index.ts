@@ -15,6 +15,10 @@ import { brickToolDefs } from './bricks';
 import { scriptTestToolDefs } from './scriptTest';
 import { placeToolDefs } from './place';
 import { freeformToolDefs } from './freeform';
+import { notesToolDefs } from './notes';
+import { askToolDefs } from './ask';
+import { wishToolDefs } from './wishes';
+import { recipeToolDefs } from './recipes';
 
 export * from './limits';
 export * from './types';
@@ -74,11 +78,22 @@ export const TOOL_ORDER: readonly AiToolName[] = [
   'add_surface',
   'add_wavy_wall',
   'update_freeform',
+  'note_add',
+  'note_search',
+  'note_feedback',
+  'note_update',
+  'note_remove',
+  'ask_user',
+  'tool_wish',
+  'recipe_save',
+  'recipe_run',
+  'recipe_list',
+  'recipe_remove',
 ];
 
 function assemble(): AiToolDefinition[] {
   const byName = new Map<string, AiToolDefinition>();
-  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs]) {
+  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs]) {
     if (byName.has(def.name)) throw new Error(`Doppeltes Werkzeug-Schema: ${def.name}`);
     byName.set(def.name, def);
   }

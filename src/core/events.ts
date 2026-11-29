@@ -103,6 +103,10 @@ export interface GameEvents {
   /** `review: true` = den Plan mit dem Prüfmodell kontrollieren (statt Knoten auszuführen). */
   'plan.run.request': { planId: string; nodeId?: string; review?: boolean };
 
+  // --- Erfahrungsbuch ---
+  /** Notizen, Wünsche oder Rezepte haben sich geändert. */
+  'notes.changed': { scope: 'global' | 'world' | 'all' };
+
   // --- Undo-Gruppierung (Build-Paket hört zu; z. B. für KI-Aufträge) ---
   /** Alle folgenden lokalen Änderungen bis `history.group.end` werden ein Undo-Schritt. */
   'history.group.begin': Record<string, never>;

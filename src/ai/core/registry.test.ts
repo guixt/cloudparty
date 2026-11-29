@@ -56,9 +56,20 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['add_surface', true],
   ['add_wavy_wall', true],
   ['update_freeform', true],
+  ['note_add', false],
+  ['note_search', false],
+  ['note_feedback', false],
+  ['note_update', false],
+  ['note_remove', false],
+  ['ask_user', false],
+  ['tool_wish', false],
+  ['recipe_save', false],
+  ['recipe_run', true],
+  ['recipe_list', false],
+  ['recipe_remove', false],
 ];
-const EXPECTED_JSON_LENGTH = 58014;
-const EXPECTED_JSON_SHA256 = 'b49efc2b4981bdc2dbc311000619d23a79b73c56dbd2fa795382399cbf466ff8';
+const EXPECTED_JSON_LENGTH = 59394;
+const EXPECTED_JSON_SHA256 = '8c9a584ca66e55a3f2b4639a180af088a9f2d9343954407b5531cda0c885c112';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

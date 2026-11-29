@@ -1,4 +1,8 @@
 /** Systemprompt (Deutsch), pro Auftrag frisch aus dem aktuellen Weltzustand gebaut. */
+import { promptNotesSection } from './promptNotes';
+import { promptAskSection } from './promptAsk';
+import { promptRecipesSection } from './promptRecipes';
+import { promptReflectSection } from './promptReflect';
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { MAX_BRICK_STUDS } from '../../../shared/bricks';
 import { FREEFORM_LIMITS } from '../../../shared/freeform/types';
@@ -64,6 +68,11 @@ export function buildSystemPrompt(state: Pick<WorldState, 'world'>, opts: { maxO
   if (opts.mode === 'plan') return base + planModePrompt(outputBudget(opts.maxOutputTokens ?? AI_LIMITS.maxOutputTokens));
   if (opts.mode === 'review') return base + reviewModePrompt();
   return base;
+}
+
+/** Zusätzliche Abschnitte (Erfahrungsbuch, Rückfragen, Rezepte, Lernschritt); jede Einheit pflegt ihre eigene Datei. */
+function extraPromptSections(): string {
+  return [promptNotesSection(), promptAskSection(), promptRecipesSection(), promptReflectSection()].filter((s) => s !== '').map((s) => `\n\n${s}`).join('');
 }
 
 function buildBasePrompt(state: Pick<WorldState, 'world'>, opts: { maxOutputTokens?: number } = {}): string {
@@ -159,5 +168,5 @@ ${outputLimitNote(budget.tokens)} Ein abgeschnittener Werkzeugaufruf wird nicht 
 - Arbeite in Etappen: rufe pro Runde höchstens etwa ${budget.toolCalls} Werkzeuge auf (z. B. eine Hauswand-Gruppe, dann das Dach, dann die Einrichtung) und mache in der nächsten Runde weiter, bis alles fertig ist.
 - Schreibe vor Werkzeugaufrufen höchstens einen kurzen Satz, keine langen Erklärungen oder Pläne.
 - Halte Skripte kurz (unter etwa ${budget.scriptLines} Zeilen); lieber ein einfaches Skript als ein langes.
-- Wird dir gemeldet, dass ein Aufruf abgeschnitten wurde, wiederhole genau diesen Schritt in kleineren Teilen und fahre dann fort.`;
+- Wird dir gemeldet, dass ein Aufruf abgeschnitten wurde, wiederhole genau diesen Schritt in kleineren Teilen und fahre dann fort.${extraPromptSections()}`;
 }
