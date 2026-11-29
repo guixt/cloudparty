@@ -4,8 +4,10 @@
  * Limits und Freigaben wie im KI-Chat; jeder verändernde Aufruf ist ein eigener Undo-Schritt.
  */
 import { getToolDefinition } from '../../../shared/aiTools';
-import { GUIDE_TOOL } from '../../../shared/mcpBridge';
+import { GUIDE_TOOL, type NotesSnapshot } from '../../../shared/mcpBridge';
 import type { GameContext, GameModule } from '../../core/context';
+import { PLAYBOOK_NOTES } from '../knowledge';
+import { listNotes, listRecipes, listWishes } from '../notes';
 import { captureView } from '../core/capture';
 import { fetchImageAsDataUrl } from '../core/imageFetch';
 import { buildSystemPrompt } from '../core/prompt';
@@ -62,6 +64,21 @@ export function createRunner(ctx: Pick<GameContext, 'store' | 'bus' | 'localAvat
   };
 }
 
+/** Entprellzeit für den Notizen-Snapshot nach `notes.changed`. */
+export const NOTES_DEBOUNCE_MS = 1000;
+
+export function buildNotesSnapshot(ctx: Pick<GameContext, 'store' | 'bus'>): NotesSnapshot {
+  const nctx = { store: ctx.store, bus: ctx.bus };
+  const playbook = PLAYBOOK_NOTES.map((n) => `- ${n.title}: ${n.tip}`).join('\n');
+  return {
+    notes: listNotes(nctx, { scope: 'all', includePlaybook: false, includeStale: true }).filter((n) => n.source !== 'playbook'),
+    wishes: listWishes(),
+    recipes: listRecipes(nctx),
+    playbook,
+    updated: Date.now(),
+  };
+}
+
 let teardown: (() => void) | null = null;
 
 const mod: GameModule = {
@@ -73,7 +90,16 @@ const mod: GameModule = {
       createSocket: (url) => new WebSocket(url) as unknown as ReturnType<Parameters<typeof createBridgeClient>[0]['createSocket']>,
       run,
       world: () => ctx.store.getState().world.metadata.name,
+      notes: () => buildNotesSnapshot(ctx),
       onStatus: (state, detail) => bridgeStatus.setState({ state, ...(detail ? { detail } : {}) }),
+    });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const offNotes = ctx.bus.on('notes.changed', () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        client.sendNotes();
+      }, NOTES_DEBOUNCE_MS);
     });
     const apply = () => {
       const s = bridgeSettings.getState();
@@ -84,6 +110,8 @@ const mod: GameModule = {
     apply();
     teardown = () => {
       unsub();
+      offNotes();
+      if (timer) clearTimeout(timer);
       client.stop();
       teardown = null;
     };

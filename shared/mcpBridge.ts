@@ -3,6 +3,7 @@
  * Die App führt die Werkzeuge mit demselben Code aus wie der KI-Chat (Prüfungen, Limits, Undo).
  */
 import { AI_TOOLS } from './aiTools';
+import type { Note, Recipe, Wish } from './notes';
 
 export const MCP_DEFAULT_PORT = 8765;
 export const MCP_STORAGE_KEYS = {
@@ -12,7 +13,23 @@ export const MCP_STORAGE_KEYS = {
 } as const;
 
 /** Nachrichten der App an den Server. */
-export type AppToServer = { type: 'hello'; world: string } | { type: 'result'; id: number; ok: boolean; content: string; summary: string; image?: string };
+/** Abbild des Erfahrungsbuchs für Claude Desktop (nur Daten, keine Anweisungen). */
+export interface NotesSnapshot {
+  notes: Note[];
+  wishes: Wish[];
+  recipes: Recipe[];
+  /** Mitgelieferter Playbook-Text (fertig formatiert, aus der App). */
+  playbook: string;
+  updated: number;
+}
+export const MCP_RESOURCES = {
+  notes: 'cloudparty://erfahrungen',
+  playbook: 'cloudparty://playbook',
+  wishes: 'cloudparty://wuensche',
+} as const;
+export const MCP_NOTES_PROMPT = 'erfahrungen';
+
+export type AppToServer = { type: 'hello'; world: string } | { type: 'notes'; snapshot: NotesSnapshot } | { type: 'result'; id: number; ok: boolean; content: string; summary: string; image?: string };
 /** Nachrichten des Servers an die App. */
 export type ServerToApp = { type: 'welcome' } | { type: 'call'; id: number; name: string; input: unknown };
 

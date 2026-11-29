@@ -41,6 +41,9 @@ async function main() {
     async status() {
       return (await ensure()).status();
     },
+    async notes() {
+      return (await ensure()).notes?.() ?? null;
+    },
     async callApp(name, input) {
       return (await ensure()).callApp(name, input);
     },
