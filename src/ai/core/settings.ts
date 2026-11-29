@@ -3,6 +3,7 @@
  * `cloudparty.ai.baseUrl` (optional) überschreibt die API-Basis
  * (Standard https://api.anthropic.com) – gedacht für Tests und eigene Proxys.
  */
+import { DEFAULT_NOTES_MODE, type NotesMode } from '../../../shared/notes';
 import { AI_MODELS, AI_STORAGE_KEYS, AI_TOKEN_LIMITS, DEFAULT_AI_APPROVAL, DEFAULT_AI_MODEL, type AiApprovalMode } from '../../../shared/aiTools';
 
 export const BASE_URL_KEY = 'cloudparty.ai.baseUrl';
@@ -148,6 +149,32 @@ export function getReviewAfterRun(): boolean {
 export function setReviewAfterRun(on: boolean): void {
   try {
     storage()?.setItem(AI_STORAGE_KEYS.reviewAfterRun, on ? '1' : '0');
+  } catch {
+    /* ignorieren */
+  }
+}
+
+// ---------------------------------------------------------------- Erfahrungsbuch
+
+/** Darf die KI Tipps selbst speichern? Unbekannte Werte ergeben den Standard (automatisch). */
+export function getNotesMode(): NotesMode {
+  const v = read(AI_STORAGE_KEYS.notesMode);
+  return v === 'off' || v === 'ask' || v === 'auto' ? v : DEFAULT_NOTES_MODE;
+}
+export function setNotesMode(mode: NotesMode): void {
+  try {
+    storage()?.setItem(AI_STORAGE_KEYS.notesMode, mode);
+  } catch {
+    /* ignorieren */
+  }
+}
+/** Lernschritt am Auftragsende (Standard: an). */
+export function getReflect(): boolean {
+  return read(AI_STORAGE_KEYS.reflect) !== '0';
+}
+export function setReflect(on: boolean): void {
+  try {
+    storage()?.setItem(AI_STORAGE_KEYS.reflect, on ? '1' : '0');
   } catch {
     /* ignorieren */
   }

@@ -2,7 +2,8 @@ import { useState, type KeyboardEvent } from 'react';
 import { AI_MODELS, AI_RUN_LIMITS, AI_TOKEN_LIMITS, type AiRunLimitKey } from '../../../shared/aiTools';
 import type { AssistantApi } from '../api';
 import { BridgeSettings } from './BridgeSettings';
-import { getReviewAfterRun, getRoleModel, setReviewAfterRun, setRoleModel, type ModelRole } from '../core/settings';
+import type { NotesMode } from '../../../shared/notes';
+import { getNotesMode, getReflect, setNotesMode, setReflect, getReviewAfterRun, getRoleModel, setReviewAfterRun, setRoleModel, type ModelRole } from '../core/settings';
 import { getRunLimits, getStoredRunLimits, isLongRunMode, resetRunLimits, setLongRunMode, setStoredRunLimits } from '../core/runLimits';
 import { LOG_LEVELS, clearLog, exportLog, getLogEntries, getLogLevel, setLogLevel, type LogLevel } from '../core/log';
 
@@ -410,6 +411,18 @@ export function SettingsDialog({ api, explain, onClose }: { api: AssistantApi; e
 
         {tab === 'features' && (
           <>
+            <div className="cp-label">Erfahrungsbuch</div>
+            <div className="cp-muted">KI darf Tipps selbst speichern:</div>
+            {([['off', 'Aus'], ['ask', 'Erst fragen'], ['auto', 'Automatisch']] as [NotesMode, string][]).map(([m, label]) => (
+              <label key={m} className="ai-radio">
+                <input type="radio" name="ai-notes-mode" data-testid={`ai-notes-mode-${m}`} checked={getNotesMode() === m} onChange={() => { setNotesMode(m); force((n) => n + 1); }} />
+                <span>{label}</span>
+              </label>
+            ))}
+            <label className="ai-radio">
+              <input type="checkbox" data-testid="ai-reflect" checked={getReflect()} onChange={(e) => { setReflect(e.target.checked); force((n) => n + 1); }} />
+              <span>Lernschritt am Auftragsende (die KI überlegt, was sie sich merken sollte)</span>
+            </label>
             <div className="cp-label">Freigaben</div>
             <label className="ai-radio">
               <input
