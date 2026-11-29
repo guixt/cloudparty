@@ -6,6 +6,8 @@
 import type { WorldSpec } from '../../../shared/types';
 import { SKY_PRESETS, customSkyLook, kelvinToRgb, parseLightDirection, sunVector, type Rgb } from '../../engine/environment/presets';
 
+export { buildBlenderReturnScript, type BlenderReturnScriptInput } from './blenderReturnScript';
+
 export interface BlenderScriptInput {
   /** Dateiname der .glb (liegt neben dem Skript bzw. der .blend-Datei). */
   glbFile: string;

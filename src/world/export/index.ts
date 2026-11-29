@@ -1,10 +1,11 @@
 /** Export nach Blender: .glb (Option A + B) und Hilfsskript (Option C). */
 import { worldFileName } from '../persistence/io';
 import type { GameContext } from '../../core/context';
-import { buildBlenderScript } from './blenderScript';
+import { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
 import { exportGlb, type ExportResult } from './gltf';
 
-export { buildBlenderScript } from './blenderScript';
+export { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
+export { applyBlenderReturn, describeBlenderReport, diffBlenderReturn, parseBlenderReturn } from './blenderImport';
 export { exportGlb, selectExportEntities, entityExtras } from './gltf';
 export { exportMaterialPlan } from './materialPlan';
 
@@ -33,7 +34,10 @@ export async function exportForBlender(ctx: GameContext, options: BlenderExportO
   if (options.withScript) {
     const world = ctx.store.getState().toWorldSpec();
     const script = buildBlenderScript({ glbFile: result.fileName, world });
-    download(new Blob([script], { type: 'text/x-python' }), result.fileName.replace(/\.glb$/, '') + '-blender.py');
+    const base = result.fileName.replace(/\.glb$/, '');
+    download(new Blob([script], { type: 'text/x-python' }), base + '-blender.py');
+    const back = buildBlenderReturnScript({ jsonFile: base + '-rueckgabe.json' });
+    download(new Blob([back], { type: 'text/x-python' }), base + '-rueckgabe.py');
   }
   return result;
 }
