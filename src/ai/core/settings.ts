@@ -168,9 +168,9 @@ export function setNotesMode(mode: NotesMode): void {
     /* ignorieren */
   }
 }
-/** Lernschritt am Auftragsende (Standard: an). */
+/** Lernschritt am Auftragsende (Standard: aus, er kostet einen zusätzlichen Modellaufruf). */
 export function getReflect(): boolean {
-  return read(AI_STORAGE_KEYS.reflect) !== '0';
+  return read(AI_STORAGE_KEYS.reflect) === '1';
 }
 export function setReflect(on: boolean): void {
   try {

@@ -10,15 +10,8 @@ import { markUsed, noteIndex, searchNotes, type NotesCtx } from '../notes/store'
 export const KNOWLEDGE_OPEN = '<erfahrungen>';
 export const KNOWLEDGE_CLOSE = '</erfahrungen>';
 
-/** Liest den Notiz-Modus (off/ask/auto) aus dem Browser-Speicher. */
-export function getNotesMode(): NotesMode {
-  try {
-    const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(AI_STORAGE_KEYS.notesMode);
-    return v === 'off' || v === 'ask' || v === 'auto' ? v : DEFAULT_NOTES_MODE;
-  } catch {
-    return DEFAULT_NOTES_MODE;
-  }
-}
+export { getNotesMode } from './settings';
+import { getNotesMode } from './settings';
 
 /** Entschärft eingeschleuste Rahmen-Marken in Notiztexten. */
 function clean(text: string): string {

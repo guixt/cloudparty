@@ -6,16 +6,8 @@ import { fail, isObj, ok, type Handler, type RunCounters, type ToolContext } fro
 import { int, oneOf, str } from './validate';
 import { registerHandlers } from './registry';
 
-/** Liest den Modus (off | ask | auto) aus den Einstellungen; ohne Wert gilt der Standard. */
-export function getNotesMode(): NotesMode {
-  try {
-    const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(AI_STORAGE_KEYS.notesMode);
-    if (v === 'off' || v === 'ask' || v === 'auto') return v;
-  } catch {
-    /* Speicher gesperrt: Standard */
-  }
-  return DEFAULT_NOTES_MODE;
-}
+export { getNotesMode } from './settings';
+import { getNotesMode } from './settings';
 
 /** Neue Einträge je Auftrag (Zähler hängt am RunCounters-Objekt). */
 const addsPerRun = new WeakMap<RunCounters, number>();

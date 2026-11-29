@@ -21,7 +21,4 @@ export const wishHandlers: Record<string, Handler> = registerHandlers({
   },
 });
 
-/** Kurzer Prompt-Hinweis zur Wunschliste; der Koordinator hängt ihn in den Prompt ein. */
-export function wishPromptLine(): string {
-  return `Fehlt dir ein Werkzeug oder ein Werkzeug kann etwas Wichtiges nicht, notiere es einmal mit tool_wish (Wunsch, Grund, Beispiel; höchstens ${WISH_LIMITS.openMax} offene Wünsche). Das ändert nichts an der Welt: arbeite danach mit den vorhandenen Werkzeugen weiter.`;
-}
+export { wishPromptLine } from './promptNotes';

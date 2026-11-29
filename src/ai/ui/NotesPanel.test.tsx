@@ -31,11 +31,11 @@ const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click'
 describe('Einstellungen Erfahrungsbuch', () => {
   it('Standard automatisch, Werte werden gespeichert', () => {
     expect(getNotesMode()).toBe('auto');
-    expect(getReflect()).toBe(true);
-    setNotesMode('ask');
-    setReflect(false);
-    expect(getNotesMode()).toBe('ask');
     expect(getReflect()).toBe(false);
+    setNotesMode('ask');
+    setReflect(true);
+    expect(getNotesMode()).toBe('ask');
+    expect(getReflect()).toBe(true);
     localStorage.setItem('cloudparty.ai.notesMode', 'quatsch');
     expect(getNotesMode()).toBe('auto');
   });

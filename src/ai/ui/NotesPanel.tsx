@@ -167,8 +167,8 @@ export function NotesBook({ ctx, onClose }: { ctx: GameContext; onClose: () => v
       <div className="cp-modal ai-modal" role="dialog" aria-label="Erfahrungsbuch">
         <div className="cp-title">Erfahrungsbuch</div>
         <NotesPanel ctx={ctx} />
-        <LearnReport />
-        <RecipesPanel />
+        <LearnReport ctx={ctx} />
+        <RecipesPanel ctx={ctx} />
         <div className="cp-row">
           <button type="button" className="cp-button" data-testid="ai-book-close" onClick={onClose}>
             Schließen

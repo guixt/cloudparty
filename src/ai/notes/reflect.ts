@@ -7,6 +7,7 @@ import { DEFAULT_NOTES_MODE, NOTE_LIMITS, type NoteKind, type NotesMode } from '
 import { streamMessage } from '../core/client';
 import { MAX_TIPS, reflectSystemPrompt } from '../core/promptReflect';
 import { getReflect, setReflect } from './reflectSetting';
+import { getNotesMode } from '../core/settings';
 import { addNote, listNotes, type NotesCtx } from './store';
 
 /** Höchstens so viele Tipps pro Lernschritt. */
@@ -40,14 +41,6 @@ function storage(): Storage | null {
   }
 }
 export { getReflect, setReflect };
-function getNotesMode(): NotesMode {
-  try {
-    const v = storage()?.getItem(AI_STORAGE_KEYS.notesMode);
-    return v === 'off' || v === 'ask' || v === 'auto' ? v : DEFAULT_NOTES_MODE;
-  } catch {
-    return DEFAULT_NOTES_MODE;
-  }
-}
 
 /** Findet je Werkzeug den ersten Fehler, auf den später ein Erfolg desselben Werkzeugs folgt. */
 export function detectRecoveries(trace: ToolTrace[]): Recovery[] {
