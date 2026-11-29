@@ -29,6 +29,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `shared/` – Verträge für Client, Server und MCP: Typen, Protokoll, `freeform/` (Netze aus Parametern), `aiTools/` (Werkzeug-Schemas), `scriptApi.ts`, Graph, Steine, `worldspec/`.
 - `server/` – `index.ts`, `context.ts`, `api/` (REST), `realtime/` (WebSocket).
 - `mcp/` – MCP-Server (`server.ts`, `bridge.ts`, `rpc.ts`).
+- `src/ai/notes/`, `src/ai/knowledge/` – Erfahrungsbuch (Notizen, Wünsche, Rezepte, Playbook); Vertrag `shared/notes.ts`, Doku `docs/erfahrungsbuch.md`.
 - `docs/` – `freiform.md` (gekrümmte Flächen), `architecture.md`, `worldspec.md`, `style-reference.md`, `reference/` (Bilder).
 - `scripts/` – E2E- und Vorschau-Skripte.
 
