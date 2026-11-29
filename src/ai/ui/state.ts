@@ -4,7 +4,7 @@
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { AI_TOKEN_LIMITS } from '../../../shared/aiTools';
-import type { AssistantApi, AssistantEvent } from '../api';
+import type { AskAnswer, AskRequest, AssistantApi, AssistantEvent } from '../api';
 import { getRoleModel, getTokenLimits } from '../core/settings';
 
 export type Message =
@@ -12,7 +12,9 @@ export type Message =
   | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'tool'; name: string; summary: string; ok: boolean }
   | { id: number; kind: 'error'; message: string }
-  | { id: number; kind: 'confirm'; question: string; detail?: string; status: 'pending' | 'yes' | 'no' };
+  | { id: number; kind: 'confirm'; question: string; detail?: string; status: 'pending' | 'yes' | 'no' }
+  /** Rückfrage der KI (ask_user): pending, dann answered (mit Antwort) oder none (abgebrochen/gestoppt). */
+  | ({ id: number; kind: 'ask'; status: 'pending' | 'answered' | 'none'; answer?: AskAnswer } & AskRequest);
 
 export interface Usage {
   inputTokens: number;
@@ -87,6 +89,11 @@ export function applyEvent(state: AiView, event: AssistantEvent): AiView {
       if (state.messages.some((m) => m.kind === 'confirm' && m.status === 'pending' && m.question === event.question)) return state;
       return push(state, (id) => ({ id, kind: 'confirm', question: event.question, detail: event.detail, status: 'pending' }));
     }
+    case 'ask': {
+      // Wie bei confirm: Ereignis und ask-Callback ergeben eine Karte.
+      if (state.messages.some((m) => m.kind === 'ask' && m.status === 'pending' && m.question === event.question)) return state;
+      return push(state, (id) => ({ id, kind: 'ask', question: event.question, options: event.options, allowText: event.allowText, offerNote: event.offerNote, status: 'pending' }));
+    }
     case 'usage': {
       const u = state.usage ?? { inputTokens: 0, outputTokens: 0 };
       return {
@@ -107,6 +114,13 @@ export function applyEvent(state: AiView, event: AssistantEvent): AiView {
 
 export function resolveConfirmMessage(state: AiView, id: number, ok: boolean): AiView {
   return { ...state, messages: state.messages.map((m) => (m.id === id && m.kind === 'confirm' ? { ...m, status: ok ? 'yes' : 'no' } : m)) };
+}
+
+export function resolveAskMessage(state: AiView, id: number, answer: AskAnswer | null): AiView {
+  return {
+    ...state,
+    messages: state.messages.map((m) => (m.id === id && m.kind === 'ask' && m.status === 'pending' ? { ...m, status: answer ? 'answered' : 'none', ...(answer ? { answer } : {}) } : m)),
+  };
 }
 
 /** Tokenzahl mit geschütztem Leerzeichen als Tausendertrenner: „1 234". */
@@ -152,6 +166,8 @@ export interface AiController {
   removeQueued(id: number): void;
   clearQueue(): void;
   answer(id: number, ok: boolean): void;
+  /** Beantwortet eine Rückfrage der KI; null = keine Antwort (Abbrechen). */
+  answerAsk(id: number, answer: AskAnswer | null): void;
   reset(): void;
   undo(): void;
 }
@@ -168,6 +184,7 @@ export function createController(deps: ControllerDeps): AiController {
   const { store, getApi, notify, needKey } = deps;
   const update = (fn: (s: AiView) => AiView) => store.setState(fn(store.getState()), true);
   const resolvers = new Map<number, (ok: boolean) => void>();
+  const askResolvers = new Map<number, (answer: AskAnswer | null) => void>();
   let abort: AbortController | null = null;
   let pumping = false;
 
@@ -177,6 +194,12 @@ export function createController(deps: ControllerDeps): AiController {
       update((s) => resolveConfirmMessage(s, id, ok));
       resolve(ok);
     }
+    for (const [id, resolve] of [...askResolvers]) {
+      askResolvers.delete(id);
+      update((s) => resolveAskMessage(s, id, null));
+      resolve(null);
+    }
+    update((s) => ({ ...s, messages: s.messages.map((m) => (m.kind === 'ask' && m.status === 'pending' ? { ...m, status: 'none' } : m)) }));
     // Karten ohne Resolver (nur Ereignis) ebenfalls schließen.
     update((s) => ({ ...s, messages: s.messages.map((m) => (m.kind === 'confirm' && m.status === 'pending' ? { ...m, status: ok ? 'yes' : 'no' } : m)) }));
   }
@@ -212,6 +235,21 @@ export function createController(deps: ControllerDeps): AiController {
               return push(s, (i) => ({ id: i, kind: 'confirm', question, detail, status: 'pending' }));
             });
             resolvers.set(id, resolve);
+          }),
+        ask: (request: AskRequest) =>
+          new Promise<AskAnswer | null>((resolve) => {
+            if (ac.signal.aborted) return resolve(null);
+            let id = -1;
+            update((s) => {
+              const existing = s.messages.find((m) => m.kind === 'ask' && m.status === 'pending' && m.question === request.question && !askResolvers.has(m.id));
+              if (existing) {
+                id = existing.id;
+                return s;
+              }
+              id = s.nextId;
+              return push(s, (i) => ({ id: i, kind: 'ask', ...request, status: 'pending' }));
+            });
+            askResolvers.set(id, resolve);
           }),
       });
     } catch (e) {
@@ -308,6 +346,12 @@ export function createController(deps: ControllerDeps): AiController {
       resolvers.delete(id);
       update((s) => resolveConfirmMessage(s, id, ok));
       resolve?.(ok);
+    },
+    answerAsk(id, answer) {
+      const resolve = askResolvers.get(id);
+      askResolvers.delete(id);
+      update((s) => resolveAskMessage(s, id, answer));
+      resolve?.(answer);
     },
     reset() {
       for (const q of store.getState().queue) q.onResult?.('skipped');

@@ -6,6 +6,25 @@
 import type { AiApprovalMode } from '../../shared/aiTools';
 
 
+/** Rückfrage der KI an den Nutzer. */
+export interface AskRequest {
+  question: string;
+  /** Antwortvorschläge als Knöpfe. */
+  options?: string[];
+  /** Freitext zusätzlich erlaubt (Standard: ja). */
+  allowText?: boolean;
+  /** Haken „als Tipp merken“ anbieten. */
+  offerNote?: boolean;
+}
+/** Antwort des Nutzers; `null` (statt einer Antwort) = abgebrochen oder gestoppt. */
+export interface AskAnswer {
+  text: string;
+  /** Index der gewählten Option, wenn eine Option gewählt wurde. */
+  option?: number;
+  /** Haken „als Tipp merken“ gesetzt. */
+  remember: boolean;
+}
+
 /** Ein Schritt im Verlauf eines Auftrags, den die Oberfläche anzeigt. */
 export type AssistantEvent =
   | { type: 'text'; delta: string }
@@ -13,6 +32,8 @@ export type AssistantEvent =
   | { type: 'tool'; name: string; summary: string; ok: boolean }
   /** Der Nutzer soll bestätigen (z. B. viele Löschungen oder ein Skript); `resolve(true)` führt aus. */
   | { type: 'confirm'; id: string; question: string; detail?: string }
+  /** Rückfrage (ask_user): Freitext und/oder Optionen; beantwortet wird sie über `RunOptions.ask`. */
+  | ({ type: 'ask'; id: string } & AskRequest)
   | { type: 'usage'; inputTokens: number; outputTokens: number; cacheReadTokens?: number }
   | { type: 'error'; message: string }
   | { type: 'done'; stopped: boolean; changed: boolean };
@@ -30,6 +51,8 @@ export interface RunOptions {
   onEvent: (event: AssistantEvent) => void;
   /** Wird für `confirm`-Ereignisse aufgerufen; true = ausführen. */
   confirm: (question: string, detail?: string) => Promise<boolean>;
+  /** Wird für Rückfragen (ask_user) aufgerufen; null = keine Antwort (Abbruch/Stopp). Fehlt der Rückruf, gibt es keine Antwort. */
+  ask?: (request: AskRequest) => Promise<AskAnswer | null>;
 }
 
 export interface AiSettings {

@@ -65,7 +65,6 @@ describe('Werkzeuge im Prompt', () => {
     note_feedback: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     note_update: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     note_remove: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
-    ask_user: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     tool_wish: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     recipe_save: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     recipe_run: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',

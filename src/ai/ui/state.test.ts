@@ -314,3 +314,37 @@ describe('enqueuePrompt (Plan-Knoten)', () => {
     expect(needKey).toHaveBeenCalled();
   });
 });
+
+describe('Rückfrage (ask)', () => {
+  it('wartet auf die Antwort; Ereignis und Callback ergeben eine Karte', async () => {
+    const store = createAiStore();
+    let got: unknown = 'offen';
+    const api = fakeApi(async (_p, o) => {
+      o.onEvent({ type: 'ask', id: 'a1', question: 'Farbe?', options: ['rot'] });
+      got = await o.ask!({ question: 'Farbe?', options: ['rot'] });
+    });
+    const ctl = createController({ store, getApi: () => api, notify: vi.fn(), needKey: vi.fn() });
+    const p = ctl.send('x');
+    await Promise.resolve();
+    const cards = store.getState().messages.filter((m) => m.kind === 'ask');
+    expect(cards).toHaveLength(1);
+    ctl.answerAsk(cards[0].id, { text: 'rot', option: 0, remember: true });
+    await p;
+    expect(got).toEqual({ text: 'rot', option: 0, remember: true });
+    expect(store.getState().messages.find((m) => m.kind === 'ask')).toMatchObject({ status: 'answered' });
+  });
+  it('Stopp liefert keine Antwort', async () => {
+    const store = createAiStore();
+    let got: unknown = 'offen';
+    const api = fakeApi(async (_p, o) => {
+      got = await o.ask!({ question: 'Ort?' });
+    });
+    const ctl = createController({ store, getApi: () => api, notify: vi.fn(), needKey: vi.fn() });
+    const p = ctl.send('x');
+    await Promise.resolve();
+    ctl.stop();
+    await p;
+    expect(got).toBeNull();
+    expect(store.getState().messages.find((m) => m.kind === 'ask')).toMatchObject({ status: 'none' });
+  });
+});

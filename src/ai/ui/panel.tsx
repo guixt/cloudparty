@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 import { bringToFront, useWindowZ } from '../../core/windowStack';
 import type { AssistantApi } from '../api';
 import { MAX_USER_IMAGES, imageFilesOf, isImageFile, prepareChatImage } from './images';
+import { AskCard } from './AskCard';
 import { Markdown } from './markdown';
 import { SUGGESTIONS, usageLine, type AiController, type AiStore, type Message } from './state';
 
@@ -33,6 +34,8 @@ function MessageView({ m, ctl }: { m: Message; ctl: AiController }) {
       );
     case 'error':
       return <div className="ai-error-line" data-testid="ai-error">{m.message}</div>;
+    case 'ask':
+      return <AskCard m={m} onAnswer={(answer) => ctl.answerAsk(m.id, answer)} />;
     case 'confirm':
       return (
         <div className="ai-confirm" data-testid="ai-confirm">
@@ -156,7 +159,7 @@ export function AssistantPanel({ api, store, controller, canBuild, onOpenSetting
         {view.messages.map((m) => (
           <MessageView key={m.id} m={m} ctl={controller} />
         ))}
-        {view.running && !view.messages.some((m) => m.kind === 'confirm' && m.status === 'pending') && (
+        {view.running && !view.messages.some((m) => (m.kind === 'confirm' || m.kind === 'ask') && m.status === 'pending') && (
           <div className="ai-working cp-muted">Arbeite …</div>
         )}
         {view.usage && !view.running && (
