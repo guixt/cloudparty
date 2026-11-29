@@ -61,10 +61,6 @@ describe('Werkzeuge im Prompt', () => {
     set_media: 'Tafel-Inhalte sind durch Schema und Beschreibung erklärt; der Prompt spricht von „Medien-Tafeln einrichten“.',
     move_avatar: 'Selbsterklärend durch die Werkzeugbeschreibung; der Prompt braucht keine Zusatzregeln.',
     tool_wish: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
-    recipe_save: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
-    recipe_run: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
-    recipe_list: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
-    recipe_remove: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     plan_remove_node: 'Teil der Plan-Werkzeuge; der Prompt nennt plan_edit/plan_connect/plan_update_node, das Entfernen steht in der Werkzeugbeschreibung.',
   };
   it('jedes Werkzeug ist erwähnt oder steht begründet auf der Ausnahmeliste', () => {
