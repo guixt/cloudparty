@@ -1,7 +1,7 @@
 /** Der Assistent: Gesprächsverlauf, Tool-Use-Schleife, Undo-Gruppe. */
 import { AI_LIMITS, AI_MODELS, AI_TOKEN_LIMITS, AI_TOOLS } from '../../../shared/aiTools';
 import type { Vec3 } from '../../../shared/types';
-import type { AssistantApi, AssistantEvent, RunOptions } from '../api';
+import type { AskAnswer, AskRequest, AssistantApi, AssistantEvent, RunOptions } from '../api';
 import type { EventBus } from '../../core/events';
 import type { WorldStore } from '../../core/store';
 import { AiError, streamMessage, type ApiMessage, type ApiTool, type ContentBlock } from './client';
@@ -157,12 +157,23 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
         return false;
       }
     };
+    // Rückfrage (ask_user): Ereignis für die Karte, dann auf die Antwort warten; ohne Rückruf oder bei Fehler keine Antwort.
+    const ask = async (request: AskRequest): Promise<AskAnswer | null> => {
+      if (!options.ask) return null;
+      confirmCounter += 1;
+      emit({ type: 'ask', id: `a${confirmCounter}`, ...request });
+      try {
+        return await options.ask(request);
+      } catch {
+        return null;
+      }
+    };
     // Freigabe-Modus einmal pro Auftrag lesen, damit eine Umstellung mitten im Auftrag nicht halb wirkt.
     const startIds = new Set(store.getState().order);
     const createdSince = () => store.getState().order.filter((id) => !startIds.has(id));
     const runLimits = getRunLimits();
     const { changedSince } = trackChanges(store);
-    const toolCtx = { store, bus, createdSince, changedSince, getAvatar: deps.getAvatar, confirm, autoApprove: settings.getApproval() === 'auto', vision: settings.getVision(), captureView: deps.captureView, imageSearch: settings.getImageSearch(), fetchImage: deps.fetchImage };
+    const toolCtx = { store, bus, createdSince, changedSince, getAvatar: deps.getAvatar, confirm, ask, autoApprove: settings.getApproval() === 'auto', vision: settings.getVision(), captureView: deps.captureView, imageSearch: settings.getImageSearch(), fetchImage: deps.fetchImage };
 
     try {
       let finished = false;

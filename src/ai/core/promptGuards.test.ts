@@ -60,7 +60,6 @@ describe('Werkzeuge im Prompt', () => {
     set_environment: 'Umgebung (Himmel, Licht) ist durch Schema und Werkzeugbeschreibung selbsterklärend; der Prompt spricht nur allgemein von „Umgebung gestalten“.',
     set_media: 'Tafel-Inhalte sind durch Schema und Beschreibung erklärt; der Prompt spricht von „Medien-Tafeln einrichten“.',
     move_avatar: 'Selbsterklärend durch die Werkzeugbeschreibung; der Prompt braucht keine Zusatzregeln.',
-    ask_user: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     tool_wish: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     recipe_save: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',
     recipe_run: 'Platzhalter des Erfahrungsbuchs: die zuständige Einheit nimmt diesen Eintrag heraus, sobald der Prompt das Werkzeug nennt.',

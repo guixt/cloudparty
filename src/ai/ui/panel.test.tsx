@@ -125,6 +125,20 @@ describe('AssistantPanel', () => {
     await act(async () => q('ai-confirm-no')!.click());
     expect(result).toBe(false);
   });
+  it('Rückfrage-Karte: Option wählen und Tipp merken', async () => {
+    let result: unknown = null;
+    mountPanel(
+      makeApi(async (_p, o) => {
+        result = await o.ask!({ question: 'Welcher Stil?', options: ['modern', 'rustikal'], offerNote: true });
+      }),
+    );
+    await act(async () => q('ai-suggestion')!.click());
+    expect(q('ai-ask')!.textContent).toContain('Welcher Stil?');
+    await act(async () => q('ai-ask-remember')!.click());
+    await act(async () => host!.querySelectorAll<HTMLElement>('[data-testid="ai-ask-option"]')[1].click());
+    expect(result).toEqual({ text: 'rustikal', option: 1, remember: true });
+    expect(q('ai-ask-done')!.textContent).toContain('rustikal');
+  });
   it('Hinweis ohne Baurecht', () => {
     mountPanel(makeApi(), false);
     expect(q('ai-no-build')?.textContent).toContain('kein Baurecht');
