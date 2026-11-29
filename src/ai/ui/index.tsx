@@ -13,6 +13,7 @@ import type { PanelProps } from '../../core/ui';
 import type { AssistantApi } from '../api';
 import { getAssistant } from '../core';
 import { AssistantPanel, AssistantWindow } from './panel';
+import { NotesBook } from './NotesPanel';
 import { SettingsDialog } from './settings';
 import { aiStore, aiWindow, createController, setActiveController, setOpen } from './state';
 import './ui.css';
@@ -45,6 +46,7 @@ function Overlay({ ctx }: PanelProps) {
   const open = useStore(aiWindow, (s) => s.open);
   const canBuild = useStore(ctx.store, (s) => s.canBuild);
   const api = useAssistant();
+  const [book, setBook] = useState(false);
   const [settings, setSettings] = useState<{ explain: boolean } | null>(null);
   const controller = useMemo(
     () =>
@@ -63,9 +65,10 @@ function Overlay({ ctx }: PanelProps) {
   if (!open) return null;
   return (
     <>
-      <AssistantWindow title="KI-Assistent" badge={api?.getSettings().approval === 'auto' ? 'Auto' : undefined} onClose={() => setOpen(false)} onSettings={() => setSettings({ explain: false })}>
+      <AssistantWindow title="KI-Assistent" badge={api?.getSettings().approval === 'auto' ? 'Auto' : undefined} onClose={() => { setBook(false); setOpen(false); }} onSettings={() => setSettings({ explain: false })} onBook={() => setBook(true)}>
         <AssistantPanel api={api} store={aiStore} controller={controller} canBuild={canBuild} onOpenSettings={() => setSettings({ explain: true })} />
       </AssistantWindow>
+      {book && <NotesBook ctx={ctx} onClose={() => setBook(false)} />}
       {settings && api && <SettingsDialog api={api} explain={settings.explain} onClose={() => setSettings(null)} />}
     </>
   );

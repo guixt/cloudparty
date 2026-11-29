@@ -307,12 +307,15 @@ export function AssistantWindow({
   title,
   onClose,
   onSettings,
+  onBook,
   badge,
   children,
 }: {
   title: string;
   onClose: () => void;
   onSettings: () => void;
+  /** Öffnet das Erfahrungsbuch. */
+  onBook?: () => void;
   /** Kleines Abzeichen neben dem Titel (z. B. Auto bei Freigabe-Modus alles erlauben). */
   badge?: string;
   children: React.ReactNode;
@@ -356,6 +359,11 @@ export function AssistantWindow({
           <span className="ai-badge" data-testid="ai-badge" title="Freigabe-Modus: alles erlauben – die KI fragt nicht nach">
             {badge}
           </span>
+        )}
+        {onBook && (
+          <button type="button" className="cp-button ai-icon-btn" data-testid="ai-book" title="Erfahrungsbuch" aria-label="Erfahrungsbuch" onClick={onBook}>
+            ✎
+          </button>
         )}
         <button type="button" className="cp-button ai-icon-btn" data-testid="ai-gear" title="Einstellungen" aria-label="Einstellungen" onClick={onSettings}>
           ⚙
