@@ -13,6 +13,7 @@ import * as settings from './settings';
 import { executeTool, type RunCounters, type ToolOutcome } from './tools';
 import { trackChanges } from './placeTools';
 import { getRunLimits } from './runLimits';
+import { buildKnowledgeBlock } from './knowledgeContext';
 
 /** Höchstens so viele Nachrichten (≈ 20 Gesprächsrunden) bleiben zwischen Aufträgen erhalten. */
 export const MAX_HISTORY_MESSAGES = 40;
@@ -123,7 +124,15 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
     const signal = options.signal;
     const counters: RunCounters = { toolCalls: 0, newEntities: 0, removals: 0 };
     const userImages = toImageBlocks(options.images);
-    const messages: ApiMessage[] = [...conversation, { role: 'user', content: userImages.length > 0 ? [...userImages, { type: 'text', text }] : text }];
+    // Erfahrungsbuch: passende Tipps als Datenblock an die Nutzernachricht (nicht in den Verlauf, nicht in den System-Prompt).
+    let knowledgeText = '';
+    try {
+      knowledgeText = buildKnowledgeBlock({ store, bus }, text)?.text ?? '';
+    } catch (error) {
+      console.error('[ai] Erfahrungsbuch', error);
+    }
+    const sent = knowledgeText ? `${text}\n\n${knowledgeText}` : text;
+    const messages: ApiMessage[] = [...conversation, { role: 'user', content: userImages.length > 0 ? [...userImages, { type: 'text', text: sent }] : sent }];
     // Längengrenzen einmal pro Auftrag lesen (wie der Freigabe-Modus).
     const limits = settings.getTokenLimits();
     if (options.maxOutputTokens !== undefined && Number.isFinite(options.maxOutputTokens)) {
