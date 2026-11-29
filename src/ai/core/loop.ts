@@ -9,6 +9,7 @@ import { dropImages, fitToBudget } from './budget';
 import { clip, logEvent } from './log';
 import { toImageBlocks } from './userImages';
 import { buildSystemPrompt } from './prompt';
+import { getReflect, runReflect, type ToolTrace } from '../notes/reflect';
 import * as settings from './settings';
 import { executeTool, type RunCounters, type ToolOutcome } from './tools';
 import { trackChanges } from './placeTools';
@@ -138,6 +139,8 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
     let stopped = false;
     let grouped = false;
     let truncations = 0;
+    // Werkzeugverlauf für den Lernschritt (Fehler → späterer Erfolg desselben Werkzeugs).
+    const trace: ToolTrace[] = [];
 
     const confirm = async (question: string, detail?: string): Promise<boolean> => {
       confirmCounter += 1;
@@ -162,7 +165,7 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
           stopped = true;
           break;
         }
-        const system = buildSystemPrompt(store.getState(), { maxOutputTokens: limits.maxOutputTokens, ...(options.mode ? { mode: options.mode } : {}) });
+        const system = buildSystemPrompt(store.getState(), { maxOutputTokens: limits.maxOutputTokens, ...(options.mode === 'plan' || options.mode === 'review' ? { mode: options.mode } : {}) });
         const result = await streamMessage({
           system,
           messages: fitToBudget({ system, tools: TOOLS, messages, currentFrom, budget: limits.maxInputTokens }),
@@ -234,6 +237,7 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
             logEvent('tool', { run: runId, name: use.name, ok: outcome.ok, ms: Date.now() - t0, summary: clip(outcome.summary, 200), toolCalls: counters.toolCalls, newEntities: counters.newEntities }, { input: clip(use.input), result: clip(outcome.content) });
           }
           if (outcome.mutated) changed = true;
+          trace.push({ name: use.name, ok: outcome.ok, input: use.input, result: clip(outcome.content, 300) });
           emit({ type: 'tool', name: use.name, summary: outcome.summary, ok: outcome.ok });
           results.push({
             type: 'tool_result',
@@ -255,6 +259,11 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
       if (!finished && !stopped) {
         stopped = true;
         emit({ type: 'error', message: `Der Auftrag war zu umfangreich (Grenze von ${runLimits.maxRounds} Runden erreicht; sie lässt sich in den KI-Einstellungen unter „Limits“ erhöhen). Das Bisherige bleibt erhalten.` });
+      }
+      // Lernschritt (nur wenn eingeschaltet): noch im geschützten Bereich, damit kein zweiter Auftrag dazwischenfährt.
+      if (!stopped && options.mode !== 'reflect' && getReflect()) {
+        const saved = await runReflect({ store, bus }, trace, { signal });
+        if (saved.length > 0) emit({ type: 'tool', name: 'lernschritt', summary: `Lernschritt: ${saved.length} Tipp${saved.length === 1 ? '' : 's'} gemerkt (${saved.join('; ')})`, ok: true });
       }
     } catch (error) {
       stopped = true;

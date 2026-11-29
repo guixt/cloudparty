@@ -25,8 +25,8 @@ export interface RunOptions {
   maxOutputTokens?: number;
   /** Modell nur für diesen Auftrag (z. B. Planungs- oder Ausführungsmodell). */
   model?: string;
-  /** plan = nur planen (ausführliche Bauanleitungen), review = Ergebnis prüfen und korrigieren. */
-  mode?: 'plan' | 'review';
+  /** plan = nur planen (ausführliche Bauanleitungen), review = Ergebnis prüfen und korrigieren, reflect = Lernschritt (Tipps aus Fehler → Erfolg). */
+  mode?: 'plan' | 'review' | 'reflect';
   onEvent: (event: AssistantEvent) => void;
   /** Wird für `confirm`-Ereignisse aufgerufen; true = ausführen. */
   confirm: (question: string, detail?: string) => Promise<boolean>;
