@@ -71,3 +71,33 @@ describe('Freiform-Prefab', () => {
     }
   });
 });
+
+describe('Freiform: Umlaufrichtung für Babylon (SSAO/beidseitige Beleuchtung)', () => {
+  it('jedes Dreieck zeigt mit seinem Umlauf entgegen der Normale (Babylon-Vorderseite)', async () => {
+    const { buildFreeformMesh, sanitizeFreeformState } = await import('../../../shared/freeform');
+    const { meshDataToVertexData } = await import('./freeformMesh');
+    const states = [
+      sweep(),
+      { kind: 'lathe', profile: [[0, 0], [1.6, 0], [1.5, 3], [0, 5]], segments: 32 },
+      { kind: 'patch', grid: [[[-1, 0, 0], [0, 0, -1], [1, 0, 0]], [[-1, 2, 0], [0, 2, -1.5], [1, 2, 0]], [[-1, 4, 0], [0, 4, -1], [1, 4, 0]]], degree: 2, thickness: 0.1 },
+    ];
+    for (const raw of states) {
+      const data = buildFreeformMesh(sanitizeFreeformState(raw));
+      const vd = meshDataToVertexData(data);
+      const p = vd.positions as number[];
+      const n = vd.normals as number[];
+      const ix = vd.indices as number[];
+      let wrong = 0;
+      for (let t = 0; t < ix.length; t += 3) {
+        const [a, b, c] = [ix[t] * 3, ix[t + 1] * 3, ix[t + 2] * 3];
+        const e1 = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+        const e2 = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+        const g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const d = g[0] * (n[a] + n[b] + n[c]) + g[1] * (n[a + 1] + n[b + 1] + n[c + 1]) + g[2] * (n[a + 2] + n[b + 2] + n[c + 2]);
+        if (d > 0) wrong++;
+      }
+      expect(wrong, String((raw as { kind: string }).kind)).toBe(0);
+      expect(ix.length).toBe(data.indices.length);
+    }
+  });
+});
