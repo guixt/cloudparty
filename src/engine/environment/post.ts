@@ -17,6 +17,7 @@ import { createCustomEffects } from './post/customEffects';
 import { createGodRays } from './post/godrays';
 import { LOOK_TRANSITION_SECONDS, NEUTRAL_LOOK, lerpLook, postOptionsFor, type LookParams, type PostOptions, type ToneMap } from './post/looks';
 import { createSsao } from './post/ssao';
+import { isTransientCamera } from './post/transient';
 
 export interface PostProcessing {
   /** Belichtung des Himmels; der Look wirkt multiplikativ darauf. */
@@ -71,14 +72,17 @@ export function createPostProcessing(scene: Scene): PostProcessing {
 
   // Kameras über `addCamera` anmelden: nur so hängt die Pipeline sie nach jedem Umbau (Bloom/FXAA/Tiefenschärfe) wieder ein.
   const attached = new Set<Camera>();
-  const attach = (camera: Camera) => {
-    if (!pipeline || attached.has(camera)) return;
+  /** Hängt die Kamera an; true, wenn die Pipeline dafür neu aufgebaut wurde. */
+  const attach = (camera: Camera): boolean => {
+    if (!pipeline || attached.has(camera)) return false;
     if (camera.maxZ < 2000) camera.maxZ = 2000;
     try {
       pipeline.addCamera(camera);
       attached.add(camera);
+      return true;
     } catch (error) {
       console.warn('[environment] Kamera konnte nicht an die Pipeline gehängt werden', error);
+      return false;
     }
   };
   for (const camera of scene.cameras) attach(camera);
@@ -100,9 +104,13 @@ export function createPostProcessing(scene: Scene): PostProcessing {
     (mesh) => glow?.addExcludedMesh(mesh as never),
   );
 
+  // `addCamera`/`removeCamera` bauen die Pipeline neu auf; danach die Zusatzeffekte (Sonnenstrahlen, Look-Shader)
+  // vorsichtshalber neu einordnen. Kurzlebige Kameras (KI-Screenshot) bekommen kein SSAO, damit die SSAO-Pipeline
+  // keine entsorgten Kameras behält.
   const added = scene.onNewCameraAddedObservable.add((camera) => {
-    attach(camera);
-    ssao.attach(camera);
+    const rebuilt = attach(camera);
+    if (!isTransientCamera(camera)) ssao.attach(camera);
+    if (rebuilt) restackSafely();
   });
   const removed = scene.onCameraRemovedObservable.add((camera) => {
     if (!pipeline || !attached.delete(camera)) return;
@@ -111,6 +119,7 @@ export function createPostProcessing(scene: Scene): PostProcessing {
     } catch {
       /* Pipeline schon abgebaut */
     }
+    restackSafely();
   });
 
   let baseExposure = 1;
@@ -130,6 +139,13 @@ export function createPostProcessing(scene: Scene): PostProcessing {
       godRays.setEnabled(true);
     }
   };
+  function restackSafely(): void {
+    try {
+      restack();
+    } catch (error) {
+      console.warn('[environment] Nachbearbeitung konnte nicht neu geordnet werden', error);
+    }
+  }
 
   const applyLook = (p: LookParams) => {
     current = p;

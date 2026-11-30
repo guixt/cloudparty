@@ -4,12 +4,14 @@
  */
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { CreateScreenshotUsingRenderTargetAsync } from '@babylonjs/core/Misc/screenshotTools';
+import { CreateScreenshotUsingRenderTarget } from '@babylonjs/core/Misc/screenshotTools';
+import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
 import { AI_LIMITS } from '../../../shared/aiTools';
 import type { Vec3 } from '../../../shared/types';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { GameContext } from '../../core/context';
+import { TRANSIENT_CAMERA_PREFIX } from '../../engine/environment/post/transient';
 
 export const VIEW_NAMES = ['front', 'back', 'left', 'right', 'top', 'iso'] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
@@ -54,20 +56,78 @@ export function cameraDistance(radius: number, distance?: number): number {
   return Math.min(200, Math.max(5, fit * 1.15));
 }
 
+/** So lange darf Babylon höchstens auf „alles bereit“ warten; währenddessen steht das Spielbild still. */
+export const SHOT_TIMEOUT_MS = 8000;
+let busy = false;
+
+/** Objekte, die gerade noch laden (Modelle, Texturen) oder deren Material nicht bereit ist, blockieren den Screenshot nicht. */
+export function keepReadyMeshes(texture: Pick<RenderTargetTexture, 'renderList'>): void {
+  const list = texture.renderList ?? [];
+  texture.renderList = list.filter((m) => !m.isEnabled() || m.isReady(true));
+}
+
+/**
+ * Eine Aufnahme mit Zeitgrenze. Nicht die Async-Variante von Babylon: Die meldet eine Zeitüberschreitung nie zurück
+ * (das Versprechen bleibt offen), während das Spielbild bis zu 30 s einfriert.
+ * antialiasing = false: Babylons Screenshot-FXAA hängt sich an `scene.activeCamera` (die Spielkamera!) und blieb nach
+ * Abbrüchen dort; die Screenshot-Kamera bekommt das FXAA der Haupt-Pipeline ohnehin mit.
+ */
+function shoot(ctx: Pick<GameContext, 'engine'>, camera: ArcRotateCamera, width: number, height: number): Promise<string | null> {
+  if (busy) return Promise.resolve(null); // Babylon unterstützt keine gleichzeitigen Aufnahmen
+  busy = true;
+  return new Promise<string | null>((resolve) => {
+    let done = false;
+    const finish = (value: string | null) => {
+      if (done) return;
+      done = true;
+      busy = false;
+      clearTimeout(guard);
+      resolve(value);
+    };
+    // Sicherheitsnetz, falls Babylon weder Ergebnis noch Zeitüberschreitung meldet.
+    const guard = setTimeout(() => finish(null), SHOT_TIMEOUT_MS + 2000);
+    try {
+      CreateScreenshotUsingRenderTarget(
+        ctx.engine,
+        camera,
+        { width, height },
+        (data) => finish(typeof data === 'string' ? data : null),
+        'image/jpeg',
+        1,
+        false,
+        undefined,
+        false,
+        false,
+        true,
+        0.72,
+        keepReadyMeshes,
+        undefined,
+        SHOT_TIMEOUT_MS,
+        () => finish(null),
+      );
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 async function renderView(ctx: Pick<GameContext, 'scene' | 'engine'>, req: ViewRequest, view: ViewName, width: number, height: number): Promise<string | null> {
   const { alpha, beta } = viewAngles(view);
-  const camera = new ArcRotateCamera('ai.look', alpha, beta, cameraDistance(req.radius, req.distance), new Vector3(...req.center), ctx.scene);
+  // Präfix: Post-Effekte erkennen die kurzlebige Kamera und bringen danach die Kette der Spielkamera wieder in Ordnung.
+  const camera = new ArcRotateCamera(`${TRANSIENT_CAMERA_PREFIX}look`, alpha, beta, cameraDistance(req.radius, req.distance), new Vector3(...req.center), ctx.scene);
   camera.fov = CAPTURE_FOV;
   camera.minZ = 0.1;
   camera.maxZ = 2000;
   try {
-    const url = await CreateScreenshotUsingRenderTargetAsync(ctx.engine, camera, { width, height }, 'image/jpeg', 1, true, undefined, false, false, true, 0.72);
-    const m = /^data:image\/jpeg;base64,(.+)$/.exec(url);
+    const url = await shoot(ctx, camera, width, height);
+    const m = url ? /^data:image\/jpeg;base64,(.+)$/.exec(url) : null;
     return m ? m[1] : null;
   } catch {
     return null;
   } finally {
     camera.dispose();
+    // Babylon schaltet während der Aufnahme das normale Zeichnen ab; nach Fehlern oder Abbruch nie so stehen lassen.
+    ctx.engine.skipFrameRender = false;
   }
 }
 

@@ -10,6 +10,7 @@ import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { VolumetricLightScatteringPostProcess } from '@babylonjs/core/PostProcesses/volumetricLightScatteringPostProcess';
 import type { Scene } from '@babylonjs/core/scene';
 import { godRayStrength } from './looks';
+import { isTransientCamera } from './transient';
 
 const BASE_EXPOSURE = 0.32;
 const DISC_DISTANCE = 380;
@@ -80,7 +81,8 @@ export function createGodRays(scene: Scene, excluded: () => AbstractMesh[], onDi
     update() {
       if (!enabled || broken) return;
       const cam = scene.activeCamera;
-      if (!cam) return;
+      // Während eines KI-Screenshots ist kurz die Screenshot-Kamera aktiv: Sonnenstrahlen dann nicht umhängen.
+      if (!cam || isTransientCamera(cam)) return;
       const forward = cam.getForwardRay(1).direction;
       const elevation = (Math.asin(Math.min(1, Math.max(-1, sun.y))) * 180) / Math.PI;
       const strength = godRayStrength(elevation, Vector3.Dot(forward, sun));

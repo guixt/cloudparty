@@ -7,6 +7,7 @@ import { PostProcess } from '@babylonjs/core/PostProcesses/postProcess';
 import type { Scene } from '@babylonjs/core/scene';
 import type { LookShader } from './looks';
 import { COMIC_FRAGMENT, COMIC_SHADER, RETRO_FRAGMENT, RETRO_SHADER } from './shaders';
+import { isTransientCamera } from './transient';
 
 let registered = false;
 function register(): void {
@@ -44,7 +45,7 @@ export function createCustomEffects(scene: Scene, keepDepth: () => boolean): Cus
   };
 
   const create = (camera: Camera) => {
-    if (broken || kind === 'none' || processes.has(camera)) return;
+    if (broken || kind === 'none' || processes.has(camera) || isTransientCamera(camera)) return;
     try {
       let pp: PostProcess;
       if (kind === 'comic') {

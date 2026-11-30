@@ -3,6 +3,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera';
 import { SSAO2RenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline';
 import '@babylonjs/core/Rendering/geometryBufferRendererSceneComponent';
 import type { Scene } from '@babylonjs/core/scene';
+import { isTransientCamera } from './transient';
 
 export interface Ssao {
   setEnabled(on: boolean): void;
@@ -18,7 +19,8 @@ export function createSsao(scene: Scene): Ssao {
 
   const build = () => {
     try {
-      const p = new SSAO2RenderingPipeline(name, scene, { ssaoRatio: 0.5, blurRatio: 1 }, scene.cameras.slice(), false);
+      const cameras = scene.cameras.filter((c) => !isTransientCamera(c));
+      const p = new SSAO2RenderingPipeline(name, scene, { ssaoRatio: 0.5, blurRatio: 1 }, cameras, false);
       p.radius = 1.2;
       p.totalStrength = 1.6;
       p.samples = 16;
@@ -47,7 +49,7 @@ export function createSsao(scene: Scene): Ssao {
       else if (!on && pipeline) drop();
     },
     attach(camera) {
-      if (!pipeline) return;
+      if (!pipeline || isTransientCamera(camera)) return;
       try {
         scene.postProcessRenderPipelineManager.attachCamerasToRenderPipeline(name, camera);
       } catch (error) {
