@@ -8,7 +8,7 @@ import { boardSize, mediaKindOfRef } from '../../world/media/helpers';
 import { COMPASS_NAMES, compassVector, describeOpening, openingsOfGroup, pickOpening, type OpeningInfo } from './anchors';
 import { entityBox } from './buildTools';
 import { rotateVec, unionBox, yawQuat, type Box } from './buildGeometry';
-import { describeOverlaps, findOverlaps, obbOf } from './overlap';
+import { GAP_MIN, closestApproach, describeGaps, describeOverlaps, findGaps, findOverlaps, measureGap, obbOf, type Gap } from './overlap';
 import { wrapData } from './summary';
 import { fail, int, isObj, num, obj, ok, opts, resolveTargets, str, type Handler, type ToolContext } from './tools';
 import { registerHandlers } from './registry';
@@ -200,8 +200,38 @@ function checkOne(ctx: ToolContext, raw: unknown, index: number): CheckResult {
       const out = [0, 1, 2].flatMap((k) => [a.box.min[k] < b.box.min[k] - t ? `${AXES[k]} ${round(b.box.min[k] - a.box.min[k])} m unter dem Minimum` : '', a.box.max[k] > b.box.max[k] + t ? `${AXES[k]} ${round(a.box.max[k] - b.box.max[k])} m über dem Maximum` : '']).filter(Boolean);
       return out.length === 0 ? { pass: true, text: `✓ ${label}: „${a.label}“ liegt in „${b.label}“.` } : { pass: false, text: `✗ ${label}: „${a.label}“ ragt aus „${b.label}“: ${out.join(', ')}.` };
     }
+    case 'no_gap': {
+      const t = tol ?? GAP_MIN;
+      const { entities, order } = ctx.store.getState();
+      const aTargets = resolveTargets(ctx, c.a ?? c.id).targets;
+      const aLabel = aTargets.length > 1 ? aTargets[0].groupName || 'Gruppe' : aTargets[0].name || aTargets[0].id;
+      const cm = (m: number) => `${Math.round(m * 100)} cm`;
+      if (c.b === undefined) {
+        const mine = new Set(aTargets.map((e) => e.id));
+        const result = findGaps(entities, order, [...mine]);
+        return result.total === 0 ? { pass: true, text: `✓ ${label}: „${aLabel}“ hat keine Spalten zu Nachbarn.` } : { pass: false, text: `✗ ${label}: ${describeGaps(entities, result)}` };
+      }
+      const bTargets = resolveTargets(ctx, c.b).targets;
+      const bLabel = bTargets.length > 1 ? bTargets[0].groupName || 'Gruppe' : bTargets[0].name || bTargets[0].id;
+      const gaps: Gap[] = [];
+      let closest = Infinity;
+      for (const ea of aTargets)
+        for (const eb of bTargets) {
+          if (ea.id === eb.id) continue;
+          const g = measureGap(ea, eb, t, 0.3);
+          if (g) gaps.push(g);
+          closest = Math.min(closest, closestApproach(ea, eb));
+        }
+      if (gaps.length > 0) {
+        const worst = gaps.sort((x, y) => y.gap - x.gap)[0];
+        const how = worst.nowhere ? `berühren sich nirgends, engste Stelle ${cm(worst.gap)}` : `liegen nur teilweise an, Lücke bis ${cm(worst.gap)}`;
+        return { pass: false, text: `✗ ${label}: „${aLabel}“ und „${bLabel}“ ${how} (bei [${fmt(worst.at)}]). Lücke schließen: update_entity mit move_by oder Maße anpassen.` };
+      }
+      if (closest > 0.3) return { pass: false, text: `✗ ${label}: „${aLabel}“ und „${bLabel}“ liegen nicht aneinander (engste Stelle ${closest === Infinity ? 'nicht messbar' : `${round(closest)} m`}).` };
+      return { pass: true, text: `✓ ${label}: „${aLabel}“ schließt lückenlos an „${bLabel}“ an.` };
+    }
     default:
-      return fail(`checks[${index}].type muss in_opening, no_overlap, touching, on_ground, size oder inside sein.`);
+      return fail(`checks[${index}].type muss in_opening, no_overlap, touching, on_ground, size, inside oder no_gap sein.`);
   }
 }
 

@@ -7,7 +7,7 @@ import { FREEFORM_REF } from '../../../shared/freeform';
 import { BRICK_REF, brickSize, brickState } from '../../../shared/bricks';
 import { DEFAULT_ISLAND, newEntityId, type EntitySpec, type Quat, type Vec3 } from '../../../shared/types';
 import { createEntityFromPrefab, getPrefab } from '../../world/entities/prefabs';
-import { belowSurface, freeformHull, describeBelowSurface, describeOverlaps, findOverlaps } from './overlap';
+import { belowSurface, freeformHull, describeBelowSurface, describeGaps, describeOverlaps, findGaps, findOverlaps } from './overlap';
 import { baseEntityFor, isKnownRef, knownRefs } from './refs';
 import {
   GeometryError,
@@ -123,8 +123,9 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
     const { entities, order } = ctx.store.getState();
     const ids = input.id === undefined ? [...order] : resolveTargets(ctx, input.id).targets.map((e) => e.id);
     const result = findOverlaps(entities, order, ids, 20);
+    const gaps = findGaps(entities, order, ids, 12);
     const below = belowSurface(entities, input.id === undefined ? order : ids);
-    const text = [result.total > 0 ? describeOverlaps(entities, result) : 'Keine Überschneidungen gefunden.', below.length > 0 ? describeBelowSurface(entities, below) : ''].filter(Boolean).join('\n');
+    const text = [result.total > 0 ? describeOverlaps(entities, result) : 'Keine Überschneidungen gefunden.', gaps.total > 0 ? describeGaps(entities, gaps) : '', below.length > 0 ? describeBelowSurface(entities, below) : ''].filter(Boolean).join('\n');
     return ok(wrapData(text), result.total > 0 ? `${result.total} Überschneidung${result.total === 1 ? '' : 'en'} gefunden` : 'Keine Überschneidungen', false);
   },
 

@@ -63,7 +63,7 @@ export const placeToolDefs: AiToolDefinition[] = [
   {
     name: 'verify',
     description:
-      'Prüft Behauptungen über das Gebaute rechnerisch und nennt bei Fehlern Messwert und Korrektur (günstiger und genauer als ein Screenshot). `checks` (bis 12), je mit `type`: in_opening {id, wall, opening?, tolerance?} (sitzt das Objekt in der Öffnung: Mitte, Größe, Tiefe, Blickrichtung); no_overlap {id?} (keine Überschneidungen, ohne id für alles); touching {a, b, tolerance?} (berühren sich, Abstand oder Eindringen); on_ground {id, tolerance?} (steht auf dem Boden bzw. auf der darunterliegenden Fläche, schwebt nicht); size {id, size [x,y,z], tolerance?} (Weltmaße); inside {id, container, tolerance?} (liegt innerhalb eines anderen). Toleranz in Metern (Standard 0,05, bei touching 0,03).',
+      'Prüft Behauptungen über das Gebaute rechnerisch und nennt bei Fehlern Messwert und Korrektur (günstiger und genauer als ein Screenshot). `checks` (bis 12), je mit `type`: in_opening {id, wall, opening?, tolerance?} (sitzt das Objekt in der Öffnung: Mitte, Größe, Tiefe, Blickrichtung); no_overlap {id?} (keine Überschneidungen, ohne id für alles); touching {a, b, tolerance?} (berühren sich, Abstand oder Eindringen); on_ground {id, tolerance?} (steht auf dem Boden bzw. auf der darunterliegenden Fläche, schwebt nicht); size {id, size [x,y,z], tolerance?} (Weltmaße); inside {id, container, tolerance?} (liegt innerhalb eines anderen); no_gap {a, b?, tolerance?} (schließt a lückenlos an b an, z. B. Bogen an Wand oder Kuppel auf Ring; ohne b: keine Spalten zu Nachbarn; Freiformen werden genau über ihr Netz gemessen). Toleranz in Metern (Standard 0,05, bei touching 0,03, bei no_gap 0,01).',
     input_schema: {
       type: 'object',
       properties: {
@@ -74,7 +74,7 @@ export const placeToolDefs: AiToolDefinition[] = [
           items: {
             type: 'object',
             properties: {
-              type: { enum: ['in_opening', 'no_overlap', 'touching', 'on_ground', 'size', 'inside'] },
+              type: { enum: ['in_opening', 'no_overlap', 'touching', 'on_ground', 'size', 'inside', 'no_gap'] },
               id: { type: 'string' },
               wall: { type: 'string' },
               opening: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string' }] },

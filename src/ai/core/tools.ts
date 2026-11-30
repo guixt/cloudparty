@@ -45,7 +45,7 @@ import { getEntity, resolveTargets, getEntityOrGroup, expandTargets, didYouMean,
 export { ToolError, fail, isObj, num, vec, coord, str, int, obj } from './validate';
 export { getEntity, resolveTargets, getEntityOrGroup, expandTargets, didYouMean, groupMembers } from './targets';
 import { baseEntityFor, isKnownRef, knownRefs } from './refs';
-import { belowSurface, describeBelowSurface, describeOverlaps, findOverlaps } from './overlap';
+import { belowSurface, describeBelowSurface, describeGaps, describeOverlaps, findGaps, findOverlaps } from './overlap';
 
 export interface ToolContext {
   store: WorldStore;
@@ -387,20 +387,25 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     const before = def.mutates ? ctx.store.getState() : null;
     const beforeOrder = before ? new Set(before.order) : null;
     const beforeTransforms = before ? new Map(before.order.map((id) => [id, before.entities[id]?.transform])) : null;
+    const beforeStates = before ? new Map(before.order.map((id) => [id, before.entities[id]?.state])) : null;
     const outcome = await handler(input, ctx, counters);
-    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || name === 'check_overlaps') return outcome;
-    // Nach dem Bauen: neue oder verschobene Objekte auf Überschneidungen und Lage unter dem Boden prüfen.
+    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps') return outcome;
+    // Nach dem Bauen: neue, verschobene oder umgeformte Objekte auf Überschneidungen, Spalten und Lage unter dem Boden prüfen.
     const after = ctx.store.getState();
     const changed: string[] = [];
     for (const id of after.order) {
-      if (!beforeOrder.has(id) || beforeTransforms.get(id) !== after.entities[id]?.transform) changed.push(id);
+      const e = after.entities[id];
+      const reshaped = e?.ref === 'EntitySpec.freeform' && beforeStates.get(id) !== e.state;
+      if (!beforeOrder.has(id) || beforeTransforms.get(id) !== e?.transform || reshaped) changed.push(id);
       if (changed.length >= 300) break;
     }
     if (changed.length === 0) return outcome;
     const result = findOverlaps(after.entities, after.order, changed);
+    const gaps = findGaps(after.entities, after.order, changed);
     const below = belowSurface(after.entities, changed);
     const notes: string[] = [];
     if (result.total > 0) notes.push(describeOverlaps(after.entities, result));
+    if (gaps.total > 0) notes.push(describeGaps(after.entities, gaps));
     if (below.length > 0) notes.push(describeBelowSurface(after.entities, below));
     if (notes.length === 0) return outcome;
     return { ...outcome, content: `${outcome.content}\n${notes.join('\n')}`, summary: result.total > 0 ? `${outcome.summary} (⚠ ${result.total} Überschneidung${result.total === 1 ? '' : 'en'})` : outcome.summary };
