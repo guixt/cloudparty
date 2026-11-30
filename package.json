@@ -14,6 +14,7 @@
     "server:watch": "tsx watch server/index.ts",
     "mcp": "tsx mcp/server.ts",
     "mcp:token": "tsx mcp/server.ts --show-token",
+    "skill": "vite-node scripts/build-skill.ts",
     "e2e": "node scripts/e2e-smoke.cjs",
     "previews": "node scripts/previews.cjs"
   },

@@ -57,3 +57,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 2. `npx vitest run` – alle Tests grün (Ausgangsstand 941).
 3. `npm run build` – bei Änderungen an Importen, Assets oder Konfiguration.
 4. Bei UI-Änderungen: Seite mit Playwright (SwiftShader, `?server=off`) laden, Screenshot machen und ansehen.
+
+## Claude-Skill
+
+- `skills/cloudparty-bauen/` ist ein Skill für Claude Desktop (Bauen über MCP). `SKILL.md` und `referenz/nurbs-und-blender.md` werden von Hand gepflegt; `referenz/regeln.md`, `werkzeuge.md`, `playbook.md` erzeugt `npm run skill` aus Prompt, `AI_TOOLS` und Playbook (packt auch `dist-skill/cloudparty-bauen.zip`). Nach Änderungen an Prompt, Werkzeugen oder Playbook `npm run skill` ausführen, sonst schlägt `src/ai/knowledge/skill.test.ts` fehl.

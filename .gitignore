@@ -1,6 +1,7 @@
 # Abhängigkeiten und Build
 node_modules
 dist
+dist-skill
 
 # Lokale Daten (Server-Datenbank, Caches, Temporäres)
 data
