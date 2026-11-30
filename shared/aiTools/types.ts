@@ -61,7 +61,10 @@ export type AiToolName =
   | 'recipe_list'
   | 'recipe_remove'
   | 'add_nurbs_shape'
-  | 'get_freeform';
+  | 'get_freeform'
+  | 'polyhaven_search'
+  | 'polyhaven_place'
+  | 'polyhaven_texture';
 
 export interface AiToolDefinition {
   name: AiToolName;

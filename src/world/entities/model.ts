@@ -77,7 +77,8 @@ export async function buildModel(ctx: GameContext, entity: EntitySpec, root: Tra
     if (meshes.length === 0) throw new Error('Das Modell enthält keine Geometrie.');
     const { min, max } = holder.getHierarchyBoundingVectors(true);
     const size = max.subtract(min);
-    const factor = normaliseScale(Math.max(size.x, size.y, size.z));
+    // Modelle mit echten Maßen (z. B. von Poly Haven, state.realScale) nie automatisch vergrößern oder verkleinern.
+    const factor = entity.state?.realScale === true ? 1 : normaliseScale(Math.max(size.x, size.y, size.z));
     holder.scaling.setAll(factor);
     // Auf den Boden stellen und in der Mitte (x/z) ausrichten.
     holder.position = new Vector3(-((min.x + max.x) / 2) * factor, -min.y * factor, -((min.z + max.z) / 2) * factor);

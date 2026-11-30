@@ -69,9 +69,12 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['recipe_remove', false],
   ['add_nurbs_shape', true],
   ['get_freeform', false],
+  ['polyhaven_search', false],
+  ['polyhaven_place', true],
+  ['polyhaven_texture', true],
 ];
-const EXPECTED_JSON_LENGTH = 67919;
-const EXPECTED_JSON_SHA256 = '2de4e69517189677a25aca3cb3ba03c68ab6f3666fd0fc5d1d90bc442a454cb7';
+const EXPECTED_JSON_LENGTH = 70775;
+const EXPECTED_JSON_SHA256 = '319ce8590a7d0ea08b81c7c365437c6bbc0c00ce28ad1bf1088d90ecdcd92a42';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

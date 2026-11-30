@@ -91,6 +91,9 @@ export const TOOL_ORDER: readonly AiToolName[] = [
   'recipe_remove',
   'add_nurbs_shape',
   'get_freeform',
+  'polyhaven_search',
+  'polyhaven_place',
+  'polyhaven_texture',
 ];
 
 function assemble(): AiToolDefinition[] {
