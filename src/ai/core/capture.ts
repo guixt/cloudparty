@@ -27,7 +27,18 @@ export interface ViewRequest {
   views?: [ViewName, ViewName];
   /** Entity-ids, die farbig hervorgehoben werden. */
   highlight?: string[];
+  /**
+   * Freie Kamera: Standpunkt (Augenpunkt) in der Welt. Dann blickt die Kamera von hier auf `lookAt`
+   * (statt als Orbit-Kamera um `center` zu kreisen); `view`, `views` und `distance` gelten nicht.
+   */
+  eye?: Vec3;
+  /** Blickziel der freien Kamera. */
+  lookAt?: Vec3;
+  /** Bildwinkel der freien Kamera in Grad (senkrecht). */
+  fovDeg?: number;
 }
+
+export const FREE_FOV_DEFAULT = 70;
 
 /** Blickwinkel der Orbit-Kamera: alpha um die Y-Achse (von +X aus), beta von oben (0) nach unten. */
 export function viewAngles(view: ViewName): { alpha: number; beta: number } {
@@ -63,7 +74,9 @@ let busy = false;
 /** Objekte, die gerade noch laden (Modelle, Texturen) oder deren Material nicht bereit ist, blockieren den Screenshot nicht. */
 export function keepReadyMeshes(texture: Pick<RenderTargetTexture, 'renderList'>): void {
   const list = texture.renderList ?? [];
-  texture.renderList = list.filter((m) => !m.isEnabled() || m.isReady(true));
+  // isReady(false): nur Geometrie und Material. Die vollständige Prüfung (true) schließt Effekt-Ebenen und Schatten ein,
+  // ist kurz nach Änderungen oft „nicht bereit“ und warf so zeitweise Himmel und Insel aus der Aufnahme (schwarzes Bild).
+  texture.renderList = list.filter((m) => !m.isEnabled() || m.isReady(false));
 }
 
 /**
@@ -111,13 +124,38 @@ function shoot(ctx: Pick<GameContext, 'engine'>, camera: ArcRotateCamera, width:
   });
 }
 
+/**
+ * Kurzlebige Kamera für die Aufnahme. Immer eine Orbit-Kamera (wie die Spielkamera): Mit einer FreeCamera blieb das
+ * Bild in Cloudparty schwarz. Für die freie Kamera wird sie per `setPosition` genau an den Standpunkt gelegt und blickt
+ * auf `lookAt`. Clip-Ebenen wie bei der Spielkamera: Himmel und Insel reichen weit hinaus (mit maxZ 2000 fehlten Boden
+ * oder das ganze Bild war schwarz).
+ */
+function makeCamera(ctx: Pick<GameContext, 'scene'>, req: ViewRequest, view: ViewName): ArcRotateCamera {
+  // Präfix: Post-Effekte erkennen die kurzlebige Kamera und lassen die Spielkamera in Ruhe.
+  const name = `${TRANSIENT_CAMERA_PREFIX}look`;
+  const game = ctx.scene.activeCamera;
+  const minZ = game ? Math.min(0.1, game.minZ) : 0.1;
+  const maxZ = game ? Math.max(4000, game.maxZ) : 4000;
+  let camera: ArcRotateCamera;
+  if (req.eye) {
+    const target = req.lookAt ?? [req.eye[0], req.eye[1], req.eye[2] + 1];
+    camera = new ArcRotateCamera(name, 0, Math.PI / 2, 1, new Vector3(...target), ctx.scene);
+    camera.lowerRadiusLimit = null;
+    camera.upperRadiusLimit = null;
+    camera.setPosition(new Vector3(...req.eye));
+    camera.fov = (Math.min(120, Math.max(20, req.fovDeg ?? FREE_FOV_DEFAULT)) * Math.PI) / 180;
+  } else {
+    const { alpha, beta } = viewAngles(view);
+    camera = new ArcRotateCamera(name, alpha, beta, cameraDistance(req.radius, req.distance), new Vector3(...req.center), ctx.scene);
+    camera.fov = CAPTURE_FOV;
+  }
+  camera.minZ = minZ;
+  camera.maxZ = maxZ;
+  return camera;
+}
+
 async function renderView(ctx: Pick<GameContext, 'scene' | 'engine'>, req: ViewRequest, view: ViewName, width: number, height: number): Promise<string | null> {
-  const { alpha, beta } = viewAngles(view);
-  // Präfix: Post-Effekte erkennen die kurzlebige Kamera und bringen danach die Kette der Spielkamera wieder in Ordnung.
-  const camera = new ArcRotateCamera(`${TRANSIENT_CAMERA_PREFIX}look`, alpha, beta, cameraDistance(req.radius, req.distance), new Vector3(...req.center), ctx.scene);
-  camera.fov = CAPTURE_FOV;
-  camera.minZ = 0.1;
-  camera.maxZ = 2000;
+  const camera = makeCamera(ctx, req, view);
   try {
     const url = await shoot(ctx, camera, width, height);
     const m = url ? /^data:image\/jpeg;base64,(.+)$/.exec(url) : null;
@@ -189,7 +227,7 @@ export async function captureView(ctx: Pick<GameContext, 'scene' | 'engine' | 'e
   try {
     const W = AI_LIMITS.screenshotWidth;
     const H = AI_LIMITS.screenshotHeight;
-    if (req.views) {
+    if (req.views && !req.eye) {
       const a = await renderView(ctx, req, req.views[0], W / 2, H);
       const b = await renderView(ctx, req, req.views[1], W / 2, H);
       if (a && b) return (await stitch(a, b, W, H)) ?? a;
