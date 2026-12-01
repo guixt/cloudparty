@@ -105,8 +105,11 @@ describe('look mit freier Kamera', () => {
     const { captureView } = await import('./capture');
     const { NullEngine } = await import('@babylonjs/core/Engines/nullEngine');
     const { Scene } = await import('@babylonjs/core/scene');
+    const { Vector3 } = await import('@babylonjs/core/Maths/math.vector');
     const engine = new NullEngine();
     const scene = new Scene(engine);
+    const { FreeCamera } = await import('@babylonjs/core/Cameras/freeCamera');
+    scene.activeCamera = new FreeCamera('spiel', new Vector3(0, 2, -5), scene); // ohne Kamera gilt die Szene als ladend
     const shot = await captureView({ scene, engine, entityNodes: new Map() } as never, { center: [5, 1.6, 0], radius: 4, view: 'iso', views: ['front', 'top'], eye: [0, 1.6, 0], lookAt: [5, 1.6, 0], fovDeg: 90 });
     expect(shot).toBe('QUJD');
     expect(calls).toHaveLength(1);
