@@ -66,6 +66,8 @@ export type AiToolName =
   | 'polyhaven_place'
   | 'polyhaven_texture'
   | 'batch';
+  | 'offset_path'
+  | 'add_path_band';
 
 export interface AiToolDefinition {
   name: AiToolName;

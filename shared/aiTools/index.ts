@@ -20,6 +20,7 @@ import { askToolDefs } from './ask';
 import { wishToolDefs } from './wishes';
 import { recipeToolDefs } from './recipes';
 import { batchToolDefs } from './batch';
+import { pathToolDefs } from './paths';
 
 export * from './limits';
 export * from './types';
@@ -97,11 +98,14 @@ export const TOOL_ORDER: readonly AiToolName[] = [
   'polyhaven_place',
   'polyhaven_texture',
   'batch',
+  'offset_path',
+  'add_path_band',
 ];
 
 function assemble(): AiToolDefinition[] {
   const byName = new Map<string, AiToolDefinition>();
   for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs]) {
+  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...pathToolDefs]) {
     if (byName.has(def.name)) throw new Error(`Doppeltes Werkzeug-Schema: ${def.name}`);
     byName.set(def.name, def);
   }

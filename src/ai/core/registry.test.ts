@@ -78,6 +78,10 @@ const EXPECTED_JSON_LENGTH = 82586;
 const EXPECTED_JSON_SHA256 = '8e66b849859ba19a08d0345069d22247d1261fe24d19a5b2c13029621323cfb2';
 const EXPECTED_JSON_LENGTH = 81598;
 const EXPECTED_JSON_SHA256 = '5802d6220ba130451bb9e518a208e9128f92358094f0e24744d34b5e82e1a43d';
+  ['offset_path', false],
+  ['add_path_band', true],
+const EXPECTED_JSON_LENGTH = 85500;
+const EXPECTED_JSON_SHA256 = 'd183d9a9349398442985e352bf7d286fcd08b4d38ae4011ff6ebe951effd3d30';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

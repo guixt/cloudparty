@@ -39,6 +39,7 @@ import './askTools';
 import './wishTools';
 import './recipeTools';
 import './batchTools';
+import './pathTools';
 import { getHandler, registerHandlers } from './registry';
 import { ToolError, fail, isObj, num, vec, coord, size, color, str, oneOf, int, obj, checkUrl, parseMaterial, parsePhysics, parseParticles, parseState } from './validate';
 import { getEntity, resolveTargets, getEntityOrGroup, expandTargets, didYouMean, groupMembers } from './targets';
