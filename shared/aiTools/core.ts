@@ -1,13 +1,26 @@
 /** KI-Werkzeuge (Schemas): Kernwerkzeuge: Welt lesen, Objekte anlegen/ändern/entfernen, Umgebung, Skript, Medien, Avatar, Chat. Die Handler stehen in src/ai/core. */
 import type { AiToolDefinition } from './types';
-import { vec3, color, material, physics, particles, transformProps } from './schemaParts';
+import { vec3, color, material, physics, particles, transformProps, quietProp } from './schemaParts';
 
 export const coreToolDefs: AiToolDefinition[] = [
   {
     name: 'get_world',
     description:
-      'Liefert eine Zusammenfassung der Welt: Inselgröße, Himmel, alle Objekte (id, Name, Typ, Position, Größe, Farbe, ob Skript/Medien/Physik), Position des Nutzer-Avatars und den Katalog verfügbarer Bausteine. Gruppen mit mindestens 3 Teilen (Mauern, Türme) stehen als EINE Zeile mit Gruppen-id, Anzahl und grobem Rahmen; `group` listet die Mitglieder einer Gruppe, `name_contains` filtert nach Namen. Das Ergebnis ist groß: rufe es selten auf (die Ergebnisse der Bauwerkzeuge nennen schon Gruppen-id und Maße).',
-    input_schema: { type: 'object', properties: { group: { type: 'string', description: 'Gruppen-id: nur deren Mitglieder auflisten' }, name_contains: { type: 'string', maxLength: 60 } } },
+      'Liefert eine Zusammenfassung der Welt: Inselgröße, Himmel, alle Objekte (id, Name, Typ, Position, Größe, Farbe, ob Skript/Medien/Physik), Position des Nutzer-Avatars und den Katalog verfügbarer Bausteine. Gruppen mit mindestens 3 Teilen (Mauern, Türme) stehen als EINE Zeile mit Gruppen-id, Anzahl und grobem Rahmen; `group` listet die Mitglieder einer Gruppe, `name_contains` filtert nach Namen. Räumlich filtern mit `bbox`, `y_range` (z. B. ein Stockwerk) oder `radius` um `center`; `summary: true` liefert nur Zähler je Gruppe und ref und die Gesamtmaße. Bei vielen Zeilen mit `limit` blättern und mit dem gemeldeten `naechster_cursor` als `cursor` fortsetzen. Ungefiltert ist das Ergebnis groß: rufe es selten auf (die Ergebnisse der Bauwerkzeuge nennen schon Gruppen-id und Maße).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        group: { type: 'string', description: 'Gruppen-id: nur deren Mitglieder auflisten' },
+        name_contains: { type: 'string', maxLength: 60 },
+        bbox: { type: 'array', items: vec3, minItems: 2, maxItems: 2, description: 'Achsenquader [[min x, y, z], [max x, y, z]]: nur Objekte, deren grober Rahmen ihn schneidet' },
+        y_range: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'Höhenbereich [min y, max y], z. B. ein Stockwerk' },
+        radius: { type: 'number', minimum: 0, description: 'Nur Objekte in diesem Abstand (x/z) um center' },
+        center: { ...vec3, description: 'Mittelpunkt für radius (Standard [0, 0, 0])' },
+        limit: { type: 'integer', minimum: 1, maximum: 150, description: 'Höchstens so viele Zeilen (Paging)' },
+        cursor: { type: 'string', description: 'Fortsetzung: naechster_cursor aus dem vorigen Ergebnis' },
+        summary: { type: 'boolean', description: 'true = nur Zähler je Gruppe/ref und Gesamtmaße, keine Einzelzeilen' },
+      },
+    },
     mutates: false,
   },
   {
@@ -24,6 +37,7 @@ export const coreToolDefs: AiToolDefinition[] = [
         physics,
         particles,
         state: { type: 'object', description: 'Freier Zustand, z. B. {"seats": 3} oder {"text": "Willkommen"} für Schilder' },
+        ...quietProp,
       },
       required: ['ref', 'position'],
     },
@@ -43,6 +57,7 @@ export const coreToolDefs: AiToolDefinition[] = [
         physics,
         particles,
         state: { type: 'object', description: 'Freier Zustand, wird mit dem vorhandenen zusammengeführt, z. B. {"text": "Willkommen"}' },
+        ...quietProp,
       },
       required: ['id'],
     },
@@ -51,7 +66,7 @@ export const coreToolDefs: AiToolDefinition[] = [
   {
     name: 'remove_entity',
     description: 'Entfernt ein Objekt anhand seiner id. Bei vielen Löschungen fragt die Oberfläche den Nutzer.',
-    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, ...quietProp }, required: ['id'] },
     mutates: true,
   },
   {

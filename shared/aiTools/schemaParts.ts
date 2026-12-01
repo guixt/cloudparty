@@ -42,3 +42,7 @@ export const transformProps = {
   face_toward: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 3, description: 'Dreht das Objekt um die Senkrechte so, dass seine Vorderseite zum Punkt [x, z] (oder [x, y, z]) schaut. Für Tafeln, Spiegel und Schilder statt rotation_degrees zu raten; gilt nach `position`.' },
   scale: { ...vec3, description: 'Größe pro Achse (Faktor, 1 = Standardgröße)' },
 };
+/** Optionaler Schalter für verändernde Werkzeuge: unterdrückt die automatischen Überschneidungs-/Spalten-Hinweise (executeTool entfernt ihn zentral). */
+export const quietProp = {
+  quiet: { type: 'boolean', description: 'true = keine automatischen Überschneidungs- und Spalten-Hinweise (für Serien von Aufrufen; am Ende mit check_overlaps oder verify prüfen)' },
+};

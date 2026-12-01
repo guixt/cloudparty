@@ -20,7 +20,7 @@ import {
 import { PREFABS, createEntityFromPrefab, getPrefab } from '../../world/entities/prefabs';
 import { eulerToQuat } from '../../scripting/runtime/commands';
 import { yawToward } from '../../../shared/front';
-import { buildWorldSummary, wrapData } from './summary';
+import { MAX_SUMMARY_ENTITIES, buildWorldSummary, wrapData, type SpatialFilter } from './summary';
 import { getRunLimits } from './runLimits';
 import './groupTools';
 import './libraryTools';
@@ -177,10 +177,35 @@ export function applyCommon(entity: EntitySpec, input: Record<string, unknown>, 
 }
 
 registerHandlers({
-  get_world(_input, ctx) {
+  get_world(input, ctx) {
+    const spatial: SpatialFilter = {};
+    if (input.bbox !== undefined) {
+      const b = input.bbox as unknown[];
+      if (!Array.isArray(b) || b.length !== 2) fail('bbox muss [[min x, y, z], [max x, y, z]] sein.');
+      const lo = vec(b[0], 'bbox[0]', -2 * AI_LIMITS.maxCoordinate, 2 * AI_LIMITS.maxCoordinate);
+      const hi = vec(b[1], 'bbox[1]', -2 * AI_LIMITS.maxCoordinate, 2 * AI_LIMITS.maxCoordinate);
+      spatial.bbox = { min: [Math.min(lo[0], hi[0]), Math.min(lo[1], hi[1]), Math.min(lo[2], hi[2])], max: [Math.max(lo[0], hi[0]), Math.max(lo[1], hi[1]), Math.max(lo[2], hi[2])] };
+    }
+    if (input.y_range !== undefined) {
+      const y = input.y_range as unknown[];
+      if (!Array.isArray(y) || y.length !== 2) fail('y_range muss [min, max] sein.');
+      const a = num(y[0], 'y_range[0]', -2 * AI_LIMITS.maxCoordinate, 2 * AI_LIMITS.maxCoordinate);
+      const c = num(y[1], 'y_range[1]', -2 * AI_LIMITS.maxCoordinate, 2 * AI_LIMITS.maxCoordinate);
+      spatial.yRange = [Math.min(a, c), Math.max(a, c)];
+    }
+    if (input.radius !== undefined) {
+      spatial.radius = num(input.radius, 'radius', 0, 4 * AI_LIMITS.maxCoordinate);
+      if (input.center !== undefined) spatial.center = vec(input.center, 'center', -2 * AI_LIMITS.maxCoordinate, 2 * AI_LIMITS.maxCoordinate);
+    } else if (input.center !== undefined) fail('center wirkt nur zusammen mit radius.');
+    if (input.summary !== undefined && typeof input.summary !== 'boolean') fail('summary muss true oder false sein.');
+    if (input.cursor !== undefined && (typeof input.cursor !== 'string' || !/^\d{1,6}$/.test(input.cursor))) fail('cursor muss der Wert „naechster_cursor“ aus dem vorigen get_world-Ergebnis sein (z. B. "150").');
     const summary = buildWorldSummary(ctx.store.getState(), ctx.getAvatar(), {
-      ...(typeof _input.group === 'string' ? { group: _input.group.slice(0, 100) } : {}),
-      ...(typeof _input.name_contains === 'string' ? { nameContains: _input.name_contains.slice(0, 60) } : {}),
+      ...(typeof input.group === 'string' ? { group: input.group.slice(0, 100) } : {}),
+      ...(typeof input.name_contains === 'string' ? { nameContains: input.name_contains.slice(0, 60) } : {}),
+      ...(Object.keys(spatial).length > 0 ? { spatial } : {}),
+      ...(input.limit !== undefined ? { limit: int(input.limit, 'limit', 1, MAX_SUMMARY_ENTITIES) } : {}),
+      ...(typeof input.cursor === 'string' ? { cursor: input.cursor } : {}),
+      ...(input.summary === true ? { summaryOnly: true } : {}),
     });
     return ok(wrapData(JSON.stringify(summary)), 'Welt angesehen', false);
   },
@@ -380,7 +405,17 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
   }
   try {
     if (isObj(rawInput) && rawInput.__invalidJson) fail('Die Argumente waren kein gültiges JSON.');
-    const input = rawInput === undefined || rawInput === null ? {} : obj(rawInput, 'Argumente');
+    let input = rawInput === undefined || rawInput === null ? {} : obj(rawInput, 'Argumente');
+    // `quiet: true` (bei allen verändernden Werkzeugen erlaubt) unterdrückt die automatischen Überschneidungs-, Spalten- und Boden-Hinweise;
+    // die Eigenschaft wird vor dem Handler entfernt, damit keine Prüfung sie als unbekannt ansieht.
+    let quiet = false;
+    if (def.mutates && 'quiet' in input) {
+      if (input.quiet !== undefined && typeof input.quiet !== 'boolean') fail('quiet muss true oder false sein.');
+      quiet = input.quiet === true;
+      const { quiet: _quiet, ...rest } = input;
+      void _quiet;
+      input = rest;
+    }
     if (def.mutates && !ctx.store.getState().canBuild) {
       return { ok: false, content: 'Der Nutzer hat auf dieser Insel kein Baurecht. Es kann nichts verändert werden; erkläre das dem Nutzer.', summary: 'Kein Baurecht', mutated: false };
     }
@@ -389,7 +424,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     const beforeTransforms = before ? new Map(before.order.map((id) => [id, before.entities[id]?.transform])) : null;
     const beforeStates = before ? new Map(before.order.map((id) => [id, before.entities[id]?.state])) : null;
     const outcome = await handler(input, ctx, counters);
-    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps') return outcome;
+    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || quiet) return outcome;
     // Nach dem Bauen: neue, verschobene oder umgeformte Objekte auf Überschneidungen, Spalten und Lage unter dem Boden prüfen.
     const after = ctx.store.getState();
     const changed: string[] = [];

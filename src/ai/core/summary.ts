@@ -134,27 +134,122 @@ export function groupSummary(id: string, members: EntitySpec[]) {
   return { gruppe: id, gruppenname: members[0].groupName ?? '', anzahl: members.length, typen: refs, farben: colors, ...roughBounds(members), naeherung: true };
 }
 
-export function buildWorldSummary(state: WorldState, avatar: { position: Vec3; yaw: number } | null, opts: { group?: string; nameContains?: string } = {}) {
+/** Räumlicher Filter für get_world: Achsenquader, Höhenbereich und/oder Kreis (x/z) um einen Mittelpunkt. */
+export interface SpatialFilter {
+  bbox?: { min: Vec3; max: Vec3 };
+  yRange?: [number, number];
+  center?: Vec3;
+  radius?: number;
+}
+
+export interface WorldSummaryOptions {
+  group?: string;
+  nameContains?: string;
+  spatial?: SpatialFilter;
+  /** Höchstens so viele Zeilen (Paging). */
+  limit?: number;
+  /** Fortsetzung: Zeilenversatz aus `naechster_cursor` des vorigen Ergebnisses. */
+  cursor?: string;
+  /** true = nur Zähler je Gruppe und ref plus Gesamtmaße, keine Einzelzeilen. */
+  summaryOnly?: boolean;
+}
+
+/** Liegt ein grober Rahmen (min/max) im räumlichen Filter? Bereiche gelten als getroffen, sobald sie sich schneiden. */
+export function boundsMatch(min: Vec3, max: Vec3, f: SpatialFilter): boolean {
+  if (f.bbox) {
+    for (let i = 0; i < 3; i++) if (max[i] < f.bbox.min[i] || min[i] > f.bbox.max[i]) return false;
+  }
+  if (f.yRange && (max[1] < f.yRange[0] || min[1] > f.yRange[1])) return false;
+  if (f.radius !== undefined) {
+    const c = f.center ?? [0, 0, 0];
+    // Abstand des Kreismittelpunkts zum Rahmen in der x/z-Ebene
+    const dx = Math.max(min[0] - c[0], 0, c[0] - max[0]);
+    const dz = Math.max(min[2] - c[2], 0, c[2] - max[2]);
+    if (Math.hypot(dx, dz) > f.radius) return false;
+  }
+  return true;
+}
+
+const hasSpatial = (f?: SpatialFilter) => !!f && (f.bbox !== undefined || f.yRange !== undefined || f.radius !== undefined);
+
+/** Zähler je Gruppe und ref plus Gesamtrahmen (für get_world mit summary: true). */
+function countSummary(entities: EntitySpec[]) {
+  const perRef: Record<string, number> = {};
+  const perGroup = new Map<string, { gruppenname: string; anzahl: number }>();
+  let loose = 0;
+  for (const e of entities) {
+    const ref = e.ref.replace(/^EntitySpec\./, '');
+    perRef[ref] = (perRef[ref] ?? 0) + 1;
+    if (e.group) {
+      const g = perGroup.get(e.group) ?? { gruppenname: e.groupName ?? '', anzahl: 0 };
+      g.anzahl += 1;
+      perGroup.set(e.group, g);
+    } else loose += 1;
+  }
+  return {
+    anzahl: entities.length,
+    ...(entities.length > 0 ? { rahmen: roughBounds(entities), naeherung: true } : {}),
+    lose_objekte: loose,
+    je_ref: perRef,
+    gruppen: [...perGroup.entries()].map(([gruppe, g]) => ({ gruppe, ...g })),
+  };
+}
+
+export function buildWorldSummary(state: WorldState, avatar: { position: Vec3; yaw: number } | null, opts: WorldSummaryOptions = {}) {
   const island = state.world.island ?? DEFAULT_ISLAND;
-  const all = state.order.map((id) => state.entities[id]).filter(Boolean);
+  const spatial = hasSpatial(opts.spatial) ? opts.spatial : undefined;
+  const everything = state.order.map((id) => state.entities[id]).filter(Boolean);
+  const inArea = (e: EntitySpec) => {
+    if (!spatial) return true;
+    const b = roughBounds([e]);
+    return boundsMatch(b.min, b.max, spatial);
+  };
+  const all = spatial ? everything.filter(inArea) : everything;
   const env = state.world.environment;
   let graphCount = 0;
+  const paged = opts.limit !== undefined || opts.cursor !== undefined;
+  const offset = opts.cursor !== undefined ? Math.max(0, Number.parseInt(opts.cursor, 10) || 0) : 0;
+  const pageSize = Math.min(Math.max(1, Math.floor(opts.limit ?? MAX_SUMMARY_ENTITIES)), MAX_SUMMARY_ENTITIES);
+  const filtered = !!(opts.group || opts.nameContains || spatial || paged || opts.summaryOnly);
+
+  if (opts.summaryOnly) {
+    const needle = opts.nameContains?.toLowerCase();
+    let pool = needle ? all.filter((e) => `${e.name ?? ''} ${e.groupName ?? ''}`.toLowerCase().includes(needle)) : all;
+    if (opts.group) {
+      const g = opts.group.trim().toLowerCase();
+      pool = pool.filter((e) => e.group === opts.group || (e.group && (e.groupName ?? '').trim().toLowerCase() === g));
+    }
+    return { welt: state.world.metadata.name, anzahl_objekte: everything.length, zusammenfassung: countSummary(pool) };
+  }
 
   // Zeilen: lose Objekte einzeln, große Gruppen als eine Zeile (an der Stelle ihres ersten Mitglieds).
   const byGroup = new Map<string, EntitySpec[]>();
-  for (const e of all) if (e.group) byGroup.set(e.group, [...(byGroup.get(e.group) ?? []), e]);
+  for (const e of everything) if (e.group) byGroup.set(e.group, [...(byGroup.get(e.group) ?? []), e]);
   let rows: Record<string, unknown>[];
   let hint: string | undefined;
+  let nextCursor: string | undefined;
+  const page = (list: Record<string, unknown>[]) => {
+    const out = list.slice(offset, offset + pageSize);
+    if (offset + out.length < list.length) nextCursor = String(offset + out.length);
+    return out;
+  };
   if (opts.group) {
     let members = byGroup.get(opts.group) ?? [];
     if (members.length === 0) {
       // Gruppenname (eindeutig) statt Gruppen-id
       const needle = opts.group.trim().toLowerCase();
-      const named = all.filter((e) => e.group && (e.groupName ?? '').trim().toLowerCase() === needle);
+      const named = everything.filter((e) => e.group && (e.groupName ?? '').trim().toLowerCase() === needle);
       if (new Set(named.map((e) => e.group)).size === 1) members = named;
     }
-    rows = members.slice(0, MAX_SUMMARY_ENTITIES).map((e) => entitySummary(e, false));
-    hint = members.length === 0 ? `Keine Gruppe „${opts.group.slice(0, 40)}“.` : members.length > rows.length ? `Nur die ersten ${rows.length} von ${members.length} Mitgliedern gezeigt.` : undefined;
+    const known = members.length > 0;
+    if (spatial) members = members.filter(inArea);
+    const list = members.map((e) => entitySummary(e, false));
+    rows = paged ? page(list) : list.slice(0, MAX_SUMMARY_ENTITIES);
+    if (!known) hint = `Keine Gruppe „${opts.group.slice(0, 40)}“.`;
+    else if (!paged && list.length > rows.length) {
+      hint = `Nur die ersten ${rows.length} von ${list.length} Mitgliedern gezeigt (weiter mit cursor "${rows.length}").`;
+      nextCursor = String(rows.length);
+    }
   } else {
     const needle = opts.nameContains?.toLowerCase();
     const seen = new Set<string>();
@@ -171,18 +266,24 @@ export function buildWorldSummary(state: WorldState, avatar: { position: Vec3; y
         all2.push(entitySummary(e, (graphCount += e.graph ? 1 : 0) <= MAX_GRAPH_OBJECTS));
       }
     }
-    // Bei Überlauf bleiben die neuesten Zeilen (dort wird gerade gebaut).
-    rows = all2.length > MAX_SUMMARY_ENTITIES ? all2.slice(-MAX_SUMMARY_ENTITIES) : all2;
-    if (all2.length > rows.length) hint = `Nur die letzten ${rows.length} von ${all2.length} Zeilen gezeigt (ältere weggelassen; filtere mit name_contains).`;
-    else if (byGroup.size > 0) hint = 'Gruppen mit mindestens 3 Teilen stehen als eine Zeile (Maße nur grob). Die Gruppen-id gilt für get_bounds, clone_group, use_texture, remove_entity und update_entity; get_world mit group=<id> listet die Mitglieder.';
+    if (paged) {
+      rows = page(all2);
+    } else {
+      // Bei Überlauf bleiben die neuesten Zeilen (dort wird gerade gebaut).
+      rows = all2.length > MAX_SUMMARY_ENTITIES ? all2.slice(-MAX_SUMMARY_ENTITIES) : all2;
+    }
+    if (!paged && all2.length > rows.length) hint = `Nur die letzten ${rows.length} von ${all2.length} Zeilen gezeigt (ältere weggelassen; filtere mit name_contains, bbox, y_range oder radius, blättere mit limit/cursor ab cursor "0" oder nutze summary: true).`;
+    else if (!filtered && byGroup.size > 0) hint = 'Gruppen mit mindestens 3 Teilen stehen als eine Zeile (Maße nur grob). Die Gruppen-id gilt für get_bounds, clone_group, use_texture, remove_entity und update_entity; get_world mit group=<id> listet die Mitglieder.';
   }
-  if (opts.group || opts.nameContains) {
+  if (filtered) {
     // Gefilterte Abfrage: ohne Katalog, Umgebung und Grenzen (spart Tokens und Cache-Schreiben).
     return {
       welt: state.world.metadata.name,
-      anzahl_objekte: all.length,
+      anzahl_objekte: everything.length,
+      ...(spatial ? { im_bereich: all.length } : {}),
       ...(hint ? { hinweis: hint } : {}),
       objekte: rows,
+      ...(nextCursor !== undefined ? { naechster_cursor: nextCursor } : {}),
     };
   }
   return {
@@ -196,6 +297,7 @@ export function buildWorldSummary(state: WorldState, avatar: { position: Vec3; y
     anzahl_objekte: all.length,
     ...(hint ? { hinweis: hint } : {}),
     objekte: rows,
+    ...(nextCursor !== undefined ? { naechster_cursor: nextCursor } : {}),
     katalog: prefabCatalog(),
     grenzen: { max_koordinate: AI_LIMITS.maxCoordinate, min_groesse: AI_LIMITS.minSize, max_groesse: AI_LIMITS.maxSize },
   };
