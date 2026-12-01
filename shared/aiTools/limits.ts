@@ -82,7 +82,7 @@ export const AI_RUN_LIMITS = {
   maxNewEntities: { min: 50, max: 50000, default: 1000, long: 10000, label: 'Neue Objekte pro Auftrag', hint: 'Mehr legt die KI in einem Auftrag nicht an.' },
   confirmNewEntitiesAt: { min: 20, max: 50000, default: 300, long: 5000, label: 'Rückfrage ab so vielen neuen Objekten', hint: 'Ab dieser Zahl fragt die KI einmal pro Auftrag um Erlaubnis (nicht im Modus „alles erlauben“).' },
   confirmRemovalsAt: { min: 1, max: 1000, default: 5, long: 50, label: 'Rückfrage ab so vielen Löschungen', hint: 'Ab dieser Zahl Löschungen pro Auftrag fragt die KI nach.' },
-  maxScreenshots: { min: 1, max: 30, default: 2, long: 6, label: 'Screenshots pro Auftrag', hint: 'Jeder Screenshot kostet zusätzliche Tokens.' },
+  maxScreenshots: { min: 1, max: 8, default: AI_LIMITS.maxScreenshotsPerRun, long: 6, label: 'Screenshots pro Auftrag', hint: 'Jeder Screenshot kostet zusätzliche Tokens (grob 800 pro Bild, bei jedem weiteren Schritt erneut, solange das Bild im Verlauf bleibt).' },
   maxImageSearches: { min: 1, max: 40, default: 4, long: 12, label: 'Bildsuchen pro Auftrag', hint: '' },
   maxImageDownloads: { min: 1, max: 60, default: 6, long: 20, label: 'Bilder laden pro Auftrag', hint: '' },
   maxScriptTests: { min: 1, max: 60, default: 6, long: 20, label: 'Skripttests pro Auftrag', hint: '' },

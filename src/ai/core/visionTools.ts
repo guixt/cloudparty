@@ -1,7 +1,8 @@
 /** Werkzeug look: Screenshot der Welt. Nur mit Erlaubnis des Nutzers, mit Limit pro Auftrag. */
 import { AI_LIMITS } from '../../../shared/aiTools';
 import type { Vec3 } from '../../../shared/types';
-import { VIEW_NAMES, type ViewName } from './capture';
+import { CaptureError, VIEW_NAMES, type ViewName, type ViewRequest } from './capture';
+import { expandTargets } from './targets';
 import { entityBox } from './buildTools';
 import { unionBox } from './buildGeometry';
 import { getRunLimits } from './runLimits';
@@ -75,6 +76,49 @@ export function freeCameraFor(ctx: ToolContext, input: Record<string, unknown>):
   return { eye, lookAt, fov, label: avatarView ? 'aus Sicht des Avatars' : 'vom Standpunkt', ...(highlight ? { highlight } : {}) };
 }
 
+type SceneFilter = Pick<ViewRequest, 'isolate' | 'hide' | 'cutAbove'>;
+
+const idList = (ctx: ToolContext, v: unknown, label: string): string[] => {
+  const raw = typeof v === 'string' ? [v] : Array.isArray(v) ? v : fail(`${label} muss eine id, Gruppen-id oder Liste von ids sein.`);
+  if (raw.length === 0) fail(`${label} darf nicht leer sein.`);
+  if (raw.length > 400) fail(`${label}: höchstens 400 Einträge.`);
+  return expandTargets(ctx, raw).map((e) => e.id);
+};
+
+/** isolate, hide und cut_above lesen (nur für die Aufnahme, ändert die Welt nicht). */
+export function sceneFilterFor(ctx: ToolContext, input: Record<string, unknown>): { filter: SceneFilter; text: string } {
+  const filter: SceneFilter = {};
+  const parts: string[] = [];
+  if (input.isolate !== undefined) {
+    filter.isolate = idList(ctx, input.isolate, 'isolate');
+    parts.push(`nur ${filter.isolate.length} Objekt(e) isoliert`);
+  }
+  if (input.hide !== undefined) {
+    filter.hide = idList(ctx, input.hide, 'hide');
+    parts.push(`${filter.hide.length} Objekt(e) ausgeblendet`);
+  }
+  if (input.cut_above !== undefined) {
+    filter.cutAbove = num(input.cut_above, 'cut_above', -AI_LIMITS.maxCoordinate, AI_LIMITS.maxCoordinate);
+    parts.push(`Schnitt oberhalb y = ${Math.round(filter.cutAbove * 100) / 100}`);
+  }
+  return { filter, text: parts.length ? `, ${parts.join(', ')}` : '' };
+}
+
+const SHOT_FAILED_TEXT =
+  'Der Screenshot ist fehlgeschlagen. Häufige Ursachen: Das App-Fenster ist verdeckt oder im Hintergrund (der Browser zeichnet dann nicht), die Szene lädt noch, oder eine andere Aufnahme lief gerade. Bitte den Nutzer, das App-Fenster sichtbar zu lassen, warte kurz und versuche es höchstens einmal erneut; sonst arbeite mit get_world weiter.';
+
+/** Aufnahme mit verständlichen Fehlermeldungen. */
+async function shootOrFail(capture: NonNullable<ToolContext['captureView']>, req: ViewRequest): Promise<string> {
+  let data: string | null;
+  try {
+    data = await capture(req);
+  } catch (e) {
+    return fail(e instanceof CaptureError ? e.message : SHOT_FAILED_TEXT);
+  }
+  if (!data) return fail(appHidden() ? HIDDEN_TEXT : SHOT_FAILED_TEXT);
+  return data;
+}
+
 export const visionHandlers: Record<string, Handler> = registerHandlers({
   async look(input, ctx, counters) {
     if (!ctx.vision) {
@@ -84,16 +128,16 @@ export const visionHandlers: Record<string, Handler> = registerHandlers({
     if (appHidden()) return { ok: false, content: HIDDEN_TEXT, summary: 'App-Fenster im Hintergrund', mutated: false };
     const maxShots = getRunLimits().maxScreenshots;
     if ((counters.screenshots ?? 0) >= maxShots) {
-      return { ok: false, content: `Limit erreicht: höchstens ${maxShots} Screenshots pro Auftrag. Arbeite mit den Daten aus get_world weiter oder beende den Auftrag.`, summary: 'Screenshot-Limit erreicht', mutated: false };
+      return { ok: false, content: `Limit erreicht: höchstens ${maxShots} Screenshots pro Auftrag (einstellbar in den KI-Einstellungen unter „Screenshots pro Auftrag“). Arbeite mit den Daten aus get_world weiter oder beende den Auftrag.`, summary: 'Screenshot-Limit erreicht', mutated: false };
     }
+    const { filter, text: filterText } = sceneFilterFor(ctx, input);
     const free = freeCameraFor(ctx, input);
     if (free) {
       counters.screenshots = (counters.screenshots ?? 0) + 1;
-      const data = await capture({ center: free.lookAt, radius: 4, view: 'iso', eye: free.eye, lookAt: free.lookAt, fovDeg: free.fov, ...(free.highlight ? { highlight: free.highlight } : {}) });
-      if (!data) return fail('Der Screenshot ist fehlgeschlagen.');
+      const data = await shootOrFail(capture, { center: free.lookAt, radius: 4, view: 'iso', eye: free.eye, lookAt: free.lookAt, fovDeg: free.fov, ...(free.highlight ? { highlight: free.highlight } : {}), ...filter });
       const left = maxShots - counters.screenshots;
       const r1 = (v: Vec3) => v.map((n) => Math.round(n * 10) / 10).join(', ');
-      return { ok: true, content: `Screenshot ${free.label} von [${r1(free.eye)}] mit Blick auf [${r1(free.lookAt)}], Bildwinkel ${free.fov}°${free.highlight ? ', Ziel magenta markiert' : ''}. Noch ${left} Screenshot(s) in diesem Auftrag erlaubt.`, summary: 'Welt angesehen', mutated: false, image: data };
+      return { ok: true, content: `Screenshot ${free.label} von [${r1(free.eye)}] mit Blick auf [${r1(free.lookAt)}], Bildwinkel ${free.fov}°${free.highlight ? ', Ziel magenta markiert' : ''}${filterText}. Noch ${left} Screenshot(s) in diesem Auftrag erlaubt.`, summary: 'Welt angesehen', mutated: false, image: data };
     }
     const view = input.view === undefined ? 'iso' : input.view;
     if (typeof view !== 'string' || !(VIEW_NAMES as readonly string[]).includes(view)) fail(`view muss eines von ${VIEW_NAMES.join(', ')} oder avatar sein.`);
@@ -123,9 +167,8 @@ export const visionHandlers: Record<string, Handler> = registerHandlers({
     }
 
     counters.screenshots = (counters.screenshots ?? 0) + 1;
-    const data = await capture({ center, radius, view: (views ? views[0] : view) as ViewName, ...(views ? { views } : {}), ...(highlight ? { highlight } : {}), ...(distance !== undefined ? { distance } : {}) });
-    if (!data) return fail('Der Screenshot ist fehlgeschlagen.');
+    const data = await shootOrFail(capture, { center, radius, view: (views ? views[0] : view) as ViewName, ...(views ? { views } : {}), ...(highlight ? { highlight } : {}), ...(distance !== undefined ? { distance } : {}), ...filter });
     const left = maxShots - counters.screenshots;
-    return { ok: true, content: `Screenshot (${views ? `${views[0]} links, ${views[1]} rechts` : view}${highlight ? ', Ziel magenta markiert' : ''}) um [${center.map((n) => Math.round(n * 10) / 10).join(', ')}]. Noch ${left} Screenshot(s) in diesem Auftrag erlaubt.`, summary: 'Welt angesehen', mutated: false, image: data };
+    return { ok: true, content: `Screenshot (${views ? `${views[0]} links, ${views[1]} rechts` : view}${highlight ? ', Ziel magenta markiert' : ''}${filterText}) um [${center.map((n) => Math.round(n * 10) / 10).join(', ')}]. Noch ${left} Screenshot(s) in diesem Auftrag erlaubt.`, summary: 'Welt angesehen', mutated: false, image: data };
   },
 });

@@ -10,6 +10,9 @@ import { AI_LIMITS } from '../../../shared/aiTools';
 import type { Vec3 } from '../../../shared/types';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Plane } from '@babylonjs/core/Maths/math.plane';
+import type { Material } from '@babylonjs/core/Materials/material';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../core/context';
 import { TRANSIENT_CAMERA_PREFIX } from '../../engine/environment/post/transient';
 
@@ -36,7 +39,19 @@ export interface ViewRequest {
   lookAt?: Vec3;
   /** Bildwinkel der freien Kamera in Grad (senkrecht). */
   fovDeg?: number;
+  /** Nur diese Entity-ids zeigen (Umgebung wie Insel und Himmel bleibt), alle anderen Objekte für die Aufnahme ausblenden. */
+  isolate?: string[];
+  /** Diese Entity-ids für die Aufnahme ausblenden. */
+  hide?: string[];
+  /** Schnittansicht: alles oberhalb dieser Höhe (Meter) ausblenden; schneidende Teile werden per Clip-Ebene gekappt. */
+  cutAbove?: number;
 }
+
+/** Verständlicher Grund, warum eine Aufnahme nicht möglich ist (wird dem Modell als Text gemeldet). */
+export class CaptureError extends Error {}
+
+export const SCENE_LOADING_TEXT =
+  'Die Szene lädt noch (keine aktive Kamera oder Objekte werden noch aufgebaut). Warte einen Moment und versuche look dann noch einmal; arbeite bis dahin mit get_world weiter.';
 
 export const FREE_FOV_DEFAULT = 70;
 
@@ -222,9 +237,98 @@ function highlightEntities(ctx: Pick<GameContext, 'entityNodes'>, ids: readonly 
   };
 }
 
+function meshesOf(node: TransformNode): AbstractMesh[] {
+  const meshes = [...node.getChildMeshes(false)] as AbstractMesh[];
+  if (typeof (node as AbstractMesh).getTotalVertices === 'function') meshes.push(node as AbstractMesh);
+  return meshes;
+}
+
+function materialsOf(mesh: AbstractMesh): Material[] {
+  const m = mesh.material;
+  if (!m) return [];
+  const subs = (m as Material & { subMaterials?: Array<Material | null> }).subMaterials;
+  return subs ? subs.filter((x): x is Material => !!x) : [m];
+}
+
+/**
+ * Blendet für die Aufnahme Objekte aus (isolate, hide, cutAbove) und gibt eine Funktion zurück, die alles exakt
+ * wiederherstellt (Sichtbarkeit und Clip-Ebenen der Materialien). Nur Entity-Meshes sind betroffen; Insel, Himmel
+ * und Wasser der Umgebung bleiben sichtbar. `straddling` = Meshes, die von der Schnittebene geteilt werden.
+ */
+export function applyCaptureFilter(
+  ctx: Pick<GameContext, 'entityNodes'>,
+  req: Pick<ViewRequest, 'isolate' | 'hide' | 'cutAbove'>,
+): { restore: () => void; straddling: AbstractMesh[] } {
+  const visibility = new Map<AbstractMesh, boolean>();
+  const clips = new Map<Material, Plane | null | undefined>();
+  const straddling: AbstractMesh[] = [];
+  const nodes = ctx.entityNodes ?? new Map<string, TransformNode>();
+  const keep = req.isolate && req.isolate.length > 0 ? new Set(req.isolate) : null;
+  // Meshes isolierter Objekte bleiben sichtbar, auch wenn sie unter einem ausgeblendeten Elternobjekt hängen.
+  const kept = new Set<AbstractMesh>();
+  if (keep) for (const id of keep) {
+    const node = nodes.get(id);
+    if (node) for (const mesh of meshesOf(node)) kept.add(mesh);
+  }
+  const hideMesh = (mesh: AbstractMesh, force = false) => {
+    if (!force && kept.has(mesh)) return;
+    if (!visibility.has(mesh)) visibility.set(mesh, mesh.isVisible);
+    mesh.isVisible = false;
+  };
+  const hidden = new Set(req.hide ?? []);
+  const cut = req.cutAbove !== undefined && Number.isFinite(req.cutAbove) ? req.cutAbove : undefined;
+  const plane = cut !== undefined ? new Plane(0, 1, 0, -cut) : null; // verwirft Punkte mit y > cut
+  for (const [id, node] of nodes) {
+    const meshes = meshesOf(node);
+    if (hidden.has(id) || (keep && !keep.has(id))) {
+      for (const mesh of meshes) hideMesh(mesh, hidden.has(id));
+      continue;
+    }
+    if (cut === undefined || !plane) continue;
+    for (const mesh of meshes) {
+      if (!mesh.isVisible) continue;
+      mesh.computeWorldMatrix(true);
+      const box = mesh.getBoundingInfo().boundingBox;
+      if (box.minimumWorld.y >= cut) hideMesh(mesh, true);
+      else if (box.maximumWorld.y > cut) {
+        straddling.push(mesh);
+        for (const mat of materialsOf(mesh)) {
+          if (clips.has(mat)) continue;
+          clips.set(mat, mat.clipPlane);
+          mat.clipPlane = plane;
+          mat.markDirty(true);
+        }
+      }
+    }
+  }
+  return {
+    straddling,
+    restore: () => {
+      for (const [mesh, v] of visibility) mesh.isVisible = v;
+      for (const [mat, c] of clips) {
+        mat.clipPlane = c ?? null;
+        mat.markDirty(true);
+      }
+    },
+  };
+}
+
+/** Wartet kurz, bis Materialien mit neuer Clip-Ebene neu übersetzt sind (sonst fehlen sie in der Aufnahme). */
+async function waitReady(meshes: readonly AbstractMesh[], ms = 1500): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end && meshes.some((m) => !m.isReady(false))) await new Promise((r) => setTimeout(r, 30));
+}
+
 export async function captureView(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, req: ViewRequest): Promise<string | null> {
-  const restore = req.highlight && req.highlight.length > 0 ? highlightEntities(ctx, req.highlight) : () => {};
+  if (!ctx.scene.activeCamera) throw new CaptureError(SCENE_LOADING_TEXT);
+  const unhighlight = req.highlight && req.highlight.length > 0 ? highlightEntities(ctx, req.highlight) : () => {};
+  const filter = req.isolate?.length || req.hide?.length || req.cutAbove !== undefined ? applyCaptureFilter(ctx, req) : null;
+  const restore = () => {
+    filter?.restore();
+    unhighlight();
+  };
   try {
+    if (filter && filter.straddling.length > 0) await waitReady(filter.straddling);
     const W = AI_LIMITS.screenshotWidth;
     const H = AI_LIMITS.screenshotHeight;
     if (req.views && !req.eye) {
