@@ -68,6 +68,9 @@ export type AiToolName =
   | 'batch';
   | 'offset_path'
   | 'add_path_band';
+  | 'add_stair'
+  | 'add_railing'
+  | 'add_colonnade';
 
 export interface AiToolDefinition {
   name: AiToolName;
