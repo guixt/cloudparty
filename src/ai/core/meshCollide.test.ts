@@ -143,7 +143,8 @@ describe('Werkzeuge: Spalten in check_overlaps, Bauhinweis und verify no_gap', (
     const t = setup();
     t.store.getState().addEntity(ff('ff1', straight));
     t.store.getState().addEntity(box('wand', [4.05 + 0.25, 1, 0], [0.5, 2, 3]));
-    const c = await t.run('check_overlaps', {});
+    expect((await t.run('check_overlaps', {})).content).not.toMatch(/Spalten/);
+    const c = await t.run('check_overlaps', { include_gaps: true });
     expect(c.ok).toBe(true);
     expect(c.content).toMatch(/Spalten/);
     const bad = await t.run('verify', { checks: [{ type: 'no_gap', a: 'ff1', b: 'wand' }] });

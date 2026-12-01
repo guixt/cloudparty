@@ -116,8 +116,22 @@ export const buildToolDefs: AiToolDefinition[] = [
   {
     name: 'check_overlaps',
     description:
-      'Prüft, ob sich Objekte durchdringen (z. B. Balken, die in Wänden stecken, doppelte Böden, ineinander stehende Möbel). Ohne Argumente: die ganze Welt; mit `id` (Objekt, Gruppe oder Name): nur dieses Objekt bzw. diese Gruppe gegen alles andere. Liefert Paare mit Eindringtiefe und der Achse der kleinsten Verschiebung, außerdem Teile unter der Inseloberfläche. Gemessen werden Grundformen und Klemmbausteine; zusammengesetzte Bausteine (Bank, Baum …) ohne feste Maße nicht. Teile derselben Gruppe werden nicht gegeneinander geprüft. Beim Bauen meldet jedes Werkzeug neue Überschneidungen schon selbst.',
-    input_schema: { type: 'object', properties: { id: { type: 'string', description: 'Objekt-id, Gruppen-id oder Name (optional)' } } },
+      'Prüft, ob sich Objekte durchdringen (z. B. Balken, die in Wänden stecken, doppelte Böden, ineinander stehende Möbel). Ohne Argumente: die ganze Welt; mit `id` (Objekt, Gruppe oder Name): nur dieses Objekt bzw. diese Gruppe gegen alles andere. Liefert Paare mit Eindringtiefe und der Achse der kleinsten Verschiebung, außerdem Teile unter der Inseloberfläche. Gemessen werden Grundformen und Klemmbausteine; zusammengesetzte Bausteine (Bank, Baum …) ohne feste Maße nicht. Teile derselben Gruppe werden nicht gegeneinander geprüft. Beim Bauen meldet jedes Werkzeug neue Überschneidungen schon selbst. Filter: `group`/`ids` (nur Paare mit diesen Teilen), `bbox`, `min_depth`; `limit` Zeilen im Text, `format: "json"` liefert die vollständige Liste (ids, Namen, Tiefe, Achse, Kategorie). Ausgabe nach Kategorie (Struktur, Möbel, Natur, Sonstiges). Gewollte Durchdringungen (Treppenspindel, Möbel auf Platte) mit `mark_intended` (Paare) oder `intended_ids` (Objekte/Gruppen) dauerhaft ausblenden. Spalten-Hinweise nur mit `include_gaps: true`.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Objekt-id, Gruppen-id oder Name (optional)' },
+        group: { type: 'string', description: 'Gruppen-id oder Gruppenname: nur Paare, an denen diese Gruppe beteiligt ist' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Nur Paare, an denen eines dieser Objekte (oder Gruppen) beteiligt ist' },
+        bbox: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, minItems: 2, maxItems: 2, description: '[[minx, miny, minz], [maxx, maxy, maxz]]: nur Objekte, deren Mitte darin liegt' },
+        min_depth: { type: 'number', description: 'Nur Überschneidungen ab dieser Tiefe (Meter)' },
+        limit: { type: 'number', description: 'Höchstzahl Zeilen im Text (Standard 8)' },
+        format: { type: 'string', enum: ['text', 'json'], description: 'text (Standard) oder json (vollständige Liste)' },
+        include_gaps: { type: 'boolean', description: 'Auch mögliche Spalten melden (Standard: nein)' },
+        mark_intended: { type: 'array', items: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 }, description: 'Gewollte Paare [[idA, idB], …] speichern und künftig ausblenden' },
+        intended_ids: { type: 'array', items: { type: 'string' }, description: 'Objekte oder Gruppen, deren Überschneidungen alle gewollt sind (speichern, künftig ausblenden)' },
+      },
+    },
     mutates: false,
   },
 ];

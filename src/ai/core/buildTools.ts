@@ -7,7 +7,7 @@ import { FREEFORM_REF } from '../../../shared/freeform';
 import { BRICK_REF, brickSize, brickState } from '../../../shared/bricks';
 import { DEFAULT_ISLAND, newEntityId, type EntitySpec, type Quat, type Vec3 } from '../../../shared/types';
 import { createEntityFromPrefab, getPrefab } from '../../world/entities/prefabs';
-import { belowSurface, freeformHull, describeBelowSurface, describeGaps, describeOverlaps, findGaps, findOverlaps } from './overlap';
+import { INTENDED_KEY, belowSurface, freeformHull, describeBelowSurface, describeGaps, describeOverlaps, findGaps, findOverlaps, insideBox, isIntended, mergeIntended, overlapRows, readIntended } from './overlap';
 import { baseEntityFor, isKnownRef, knownRefs } from './refs';
 import {
   GeometryError,
@@ -118,15 +118,119 @@ function membersOf(ctx: ToolContext, e: EntitySpec): EntitySpec[] {
   return e.group ? order.map((id) => entities[id]).filter((x): x is EntitySpec => !!x && x.group === e.group) : [e];
 }
 
+/** Höchstzahl Einträge in ids, mark_intended und intended_ids je Aufruf. */
+const MAX_OVERLAP_IDS = 200;
+const MAX_OVERLAP_ROWS = 200;
+
+function idList(v: unknown, label: string): string[] {
+  if (!Array.isArray(v)) fail(`${label} muss eine Liste von ids sein.`);
+  const list = v as unknown[];
+  if (list.length > MAX_OVERLAP_IDS) fail(`${label}: höchstens ${MAX_OVERLAP_IDS} Einträge.`);
+  return list.map((x, i) => str(x, `${label}[${i}]`, 200));
+}
+
+/** Objekt-id oder (bei Gruppen) Gruppen-id für die Ablage gewollter Überschneidungen. */
+function intendedId(ctx: ToolContext, id: string): string {
+  const r = resolveTargets(ctx, id);
+  return r.isGroup ? (r.targets[0].group as string) : r.targets[0].id;
+}
+
+/** check_overlaps: Filter (id, group, ids, bbox, min_depth), gewollte Paare, Text oder JSON. */
+function checkOverlaps(input: Record<string, unknown>, ctx: ToolContext) {
+  const state = ctx.store.getState();
+  const { entities, order } = state;
+  // Gewollte Paare/Objekte zuerst speichern, damit sie gleich ausgeblendet werden.
+  let marked = 0;
+  if (input.mark_intended !== undefined || input.intended_ids !== undefined) {
+    if (!state.canBuild) fail('Ohne Baurecht lassen sich keine gewollten Überschneidungen speichern.');
+    const pairs: Array<[string, string]> = [];
+    if (input.mark_intended !== undefined) {
+      if (!Array.isArray(input.mark_intended)) fail('mark_intended muss eine Liste von Paaren [idA, idB] sein.');
+      const raw = input.mark_intended as unknown[];
+      if (raw.length > MAX_OVERLAP_IDS) fail(`mark_intended: höchstens ${MAX_OVERLAP_IDS} Paare.`);
+      raw.forEach((p, i) => {
+        const [a, b] = idList(p, `mark_intended[${i}]`);
+        if (!a || !b || (p as unknown[]).length !== 2) fail(`mark_intended[${i}] muss genau zwei ids enthalten.`);
+        pairs.push([intendedId(ctx, a), intendedId(ctx, b)]);
+      });
+    }
+    const ids = input.intended_ids === undefined ? [] : idList(input.intended_ids, 'intended_ids').map((id) => intendedId(ctx, id));
+    const next = mergeIntended(readIntended(state.world.extensions?.[INTENDED_KEY]), pairs, ids);
+    state.setExtension(INTENDED_KEY, next);
+    marked = pairs.length + ids.length;
+  }
+  const intended = readIntended(ctx.store.getState().world.extensions?.[INTENDED_KEY]);
+
+  // Prüfmenge: id, group und ids zusammen; ohne Angabe die ganze Welt.
+  const chosen = new Set<string>();
+  let filtered = false;
+  if (input.id !== undefined) {
+    filtered = true;
+    for (const e of resolveTargets(ctx, input.id).targets) chosen.add(e.id);
+  }
+  if (input.group !== undefined) {
+    filtered = true;
+    for (const e of resolveTargets(ctx, input.group).targets) chosen.add(e.id);
+  }
+  if (input.ids !== undefined) {
+    filtered = true;
+    for (const id of idList(input.ids, 'ids')) for (const e of resolveTargets(ctx, id).targets) chosen.add(e.id);
+  }
+  let checkIds = filtered ? [...chosen] : [...order];
+  let box: [Vec3, Vec3] | undefined;
+  if (input.bbox !== undefined) {
+    if (!Array.isArray(input.bbox) || input.bbox.length !== 2) fail('bbox muss [[minx, miny, minz], [maxx, maxy, maxz]] sein.');
+    const lim = AI_LIMITS.maxCoordinate * 2;
+    const lo = vec((input.bbox as unknown[])[0], 'bbox[0]', -lim, lim);
+    const hi = vec((input.bbox as unknown[])[1], 'bbox[1]', -lim, lim);
+    box = [[Math.min(lo[0], hi[0]), Math.min(lo[1], hi[1]), Math.min(lo[2], hi[2])], [Math.max(lo[0], hi[0]), Math.max(lo[1], hi[1]), Math.max(lo[2], hi[2])]];
+    const b = box;
+    checkIds = checkIds.filter((id) => entities[id] && insideBox(entities[id], b));
+  }
+  const minDepth = input.min_depth === undefined ? 0 : num(input.min_depth, 'min_depth', 0, 100);
+  const limit = input.limit === undefined ? 8 : Math.round(num(input.limit, 'limit', 1, MAX_OVERLAP_ROWS));
+  const format = input.format === undefined ? 'text' : str(input.format, 'format', 10);
+  if (format !== 'text' && format !== 'json') fail('format muss "text" oder "json" sein.');
+  const withGaps = input.include_gaps === true;
+
+  const raw = findOverlaps(entities, order, checkIds, 20);
+  const all = (raw.all ?? raw.overlaps).filter((o) => o.depth >= minDepth);
+  const visible = all.filter((o) => !isIntended(entities, intended, o));
+  const hidden = all.length - visible.length;
+  const result = { overlaps: visible.slice(0, 20), total: visible.length, all: visible };
+  const gaps = withGaps ? findGaps(entities, order, checkIds, 12) : { gaps: [], total: 0 };
+  const below = belowSurface(entities, checkIds);
+  const markedText = marked > 0 ? `${marked} gewollte Einträge gespeichert; sie werden künftig ausgeblendet.` : '';
+  const summary = `${visible.length > 0 ? `${visible.length} Überschneidung${visible.length === 1 ? '' : 'en'} gefunden` : 'Keine Überschneidungen'}${hidden > 0 ? `, ${hidden} gewollte ausgeblendet` : ''}`;
+
+  if (format === 'json') {
+    const rows = overlapRows(entities, visible.slice(0, 2000));
+    const byCategory: Record<string, number> = {};
+    for (const row of rows) byCategory[row.category] = (byCategory[row.category] ?? 0) + 1;
+    const data = {
+      total: visible.length,
+      hidden_intended: hidden,
+      by_category: byCategory,
+      overlaps: rows,
+      ...(withGaps ? { gaps: gaps.gaps.map((g) => ({ a: g.a, b: g.b, gap: round(g.gap), nowhere: g.nowhere })), gaps_total: gaps.total } : {}),
+      below_surface: below.map((x) => ({ id: x.id, depth: round(x.depth) })),
+    };
+    return ok([markedText, wrapData(JSON.stringify(data))].filter(Boolean).join('\n'), summary, marked > 0);
+  }
+  const text = [
+    markedText,
+    visible.length > 0 ? describeOverlaps(entities, result, { maxRows: limit, byCategory: true, hidden }) : `Keine Überschneidungen gefunden${hidden > 0 ? ` (${hidden} gewollte ausgeblendet)` : ''}.`,
+    gaps.total > 0 ? describeGaps(entities, gaps) : '',
+    below.length > 0 ? describeBelowSurface(entities, below) : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return ok(wrapData(text), summary, marked > 0);
+}
+
 export const buildHandlers: Record<string, Handler> = registerHandlers({
   check_overlaps(input, ctx) {
-    const { entities, order } = ctx.store.getState();
-    const ids = input.id === undefined ? [...order] : resolveTargets(ctx, input.id).targets.map((e) => e.id);
-    const result = findOverlaps(entities, order, ids, 20);
-    const gaps = findGaps(entities, order, ids, 12);
-    const below = belowSurface(entities, input.id === undefined ? order : ids);
-    const text = [result.total > 0 ? describeOverlaps(entities, result) : 'Keine Überschneidungen gefunden.', gaps.total > 0 ? describeGaps(entities, gaps) : '', below.length > 0 ? describeBelowSurface(entities, below) : ''].filter(Boolean).join('\n');
-    return ok(wrapData(text), result.total > 0 ? `${result.total} Überschneidung${result.total === 1 ? '' : 'en'} gefunden` : 'Keine Überschneidungen', false);
+    return checkOverlaps(input, ctx);
   },
 
   async add_wall(input, ctx, counters) {
