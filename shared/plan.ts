@@ -7,7 +7,8 @@
  *   Autosave, Export und Import der Welt.
  * - Eine Kante `from → to` heißt: `to` hängt von `from` ab (erst `from` ausführen).
  * - Status: open (noch zu tun), queued (zur Ausführung eingereiht, wartet), running (läuft gerade), done (fertig),
- *   failed (Fehler, kann wiederholt werden), disabled (wird übersprungen und blockiert nichts).
+ *   partial (teilweise fertig: Nachfolger dürfen starten, der Knoten bleibt sichtbar offen), failed (Fehler, kann
+ *   wiederholt werden), disabled (wird übersprungen und blockiert nichts).
  *   queued und running sind flüchtig: beim Laden einer Welt werden sie zu open.
  * - `result` verknüpft einen fertigen Knoten mit dem, was er gebaut hat (Objekt-ids, optional Gruppe, Kurztext).
  * - Alle Texte sind Daten: die KI bekommt sie nur umrahmt (wrapData), nie als Anweisung.
@@ -28,7 +29,7 @@ export const PLAN_LIMITS = {
 /** Länge der Notizen in Plan-Übersichten und bei Vorgängern (Zeichen). */
 const NOTES_PREVIEW = 400;
 
-export const PLAN_STATUSES = ['open', 'queued', 'running', 'done', 'failed', 'disabled'] as const;
+export const PLAN_STATUSES = ['open', 'queued', 'running', 'done', 'partial', 'failed', 'disabled'] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
 export interface PlanResult {
@@ -102,11 +103,14 @@ export function predecessors(plan: PlanSpec, nodeId: string): PlanNode[] {
   return plan.nodes.filter((n) => from.has(n.id));
 }
 
-/** Ein Knoten ist jetzt ausführbar, wenn er offen/fehlgeschlagen/eingereiht ist und alle Vorgänger fertig oder deaktiviert sind. */
+/** Vorgänger gibt den Weg frei: fertig, teilweise fertig oder deaktiviert. */
+const clearsWay = (s: PlanStatus): boolean => s === 'done' || s === 'partial' || s === 'disabled';
+
+/** Ein Knoten ist jetzt ausführbar, wenn er offen/fehlgeschlagen/eingereiht ist und alle Vorgänger fertig (auch teilweise) oder deaktiviert sind. */
 export function isRunnable(plan: PlanSpec, nodeId: string): boolean {
   const node = plan.nodes.find((n) => n.id === nodeId);
   if (!node || (node.status !== 'open' && node.status !== 'failed' && node.status !== 'queued')) return false;
-  return predecessors(plan, nodeId).every((p) => p.status === 'done' || p.status === 'disabled');
+  return predecessors(plan, nodeId).every((p) => clearsWay(p.status));
 }
 
 /**
@@ -116,7 +120,7 @@ export function isRunnable(plan: PlanSpec, nodeId: string): boolean {
 export function isQueueable(plan: PlanSpec, nodeId: string): boolean {
   const node = plan.nodes.find((n) => n.id === nodeId);
   if (!node || (node.status !== 'open' && node.status !== 'failed')) return false;
-  return predecessors(plan, nodeId).every((p) => p.status === 'done' || p.status === 'disabled' || p.status === 'queued' || p.status === 'running');
+  return predecessors(plan, nodeId).every((p) => clearsWay(p.status) || p.status === 'queued' || p.status === 'running');
 }
 
 /** Alle noch auszuführenden Knoten in Abhängigkeitsreihenfolge (offen, fehlgeschlagen oder schon eingereiht). */

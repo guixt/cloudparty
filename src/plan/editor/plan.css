@@ -37,6 +37,7 @@
 .pe-badge-queued { background: #e0b341; }
 .pe-badge-running { background: #4da3ff; animation: pe-blink 1.2s ease-in-out infinite; }
 .pe-badge-done { background: #58c26f; }
+.pe-badge-partial { background: #b6d65a; }
 .pe-badge-failed { background: #ff6b6b; }
 .pe-badge-disabled { background: #6b7487; text-decoration: line-through; }
 @keyframes pe-blink { 50% { opacity: 0.55; } }

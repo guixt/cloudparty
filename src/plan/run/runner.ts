@@ -201,7 +201,7 @@ export async function runPlan(ctx: PlanCtx, planId: string, nodeId: string | und
 
     const after = getPlan(ctx, planId)?.nodes.find((n) => n.id === id);
     if (!after) return stop(i + 1, 'Der Plan oder Knoten wurde während des Laufs gelöscht.');
-    if (result === 'ok' && after.status === 'done') {
+    if (result === 'ok' && (after.status === 'done' || after.status === 'partial')) {
       report.completed.push(id);
     } else if (result === 'ok') {
       // Die KI hat vergessen, den Knoten abzuschließen: Ergebnis aus den neu angelegten Objekten ableiten.

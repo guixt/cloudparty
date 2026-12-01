@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
 import { listPlans } from '../../plan/core/api';
+import { isQueueable, isRunnable, runOrder } from '../../../shared/plan';
 import { buildSystemPrompt } from './prompt';
 import { executeTool, type RunCounters, type ToolContext } from './tools';
 
@@ -80,9 +81,65 @@ describe('Plan-Werkzeuge', () => {
     expect([...(n0.result?.entityIds ?? [])].sort()).toEqual([...members].sort());
     expect(n0.result?.summary.length).toBeLessThanOrEqual(400);
     expect(n0.result?.group).toBe(group);
+    // Ohne ids: die Objekte gehören schon Knoten 1 und lagen vor dessen Abschluss vor – nichts wird doppelt zugeordnet.
     const b = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[1].id, summary: 'ohne ids' });
     expect(b.ok).toBe(true);
-    expect(listPlans(t.ctx)[0].nodes[1].result?.entityIds.length).toBe(members.length);
+    expect(listPlans(t.ctx)[0].nodes[1].result?.entityIds.length).toBe(0);
+    expect(b.content).toContain('entity_ids oder group');
+  });
+
+  it('plan_complete_node ohne ids ordnet nur seit dem letzten Abschluss neu Gebautes zu und meldet die Zahl', async () => {
+    const t = setup();
+    await t.run('plan_create', { title: 'Drei', nodes: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }] });
+    const [plan] = listPlans(t.ctx);
+    const startIds = new Set(t.store.getState().order);
+    t.ctx.createdSince = () => t.store.getState().order.filter((i) => !startIds.has(i));
+    await t.run('add_entity', { ref: 'EntitySpec.box', position: [0, 0, 0] });
+    await t.run('add_entity', { ref: 'EntitySpec.box', position: [2, 0, 0] });
+    const a = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[0].id, summary: 'A' });
+    expect(a.content).toContain('2 seit dem letzten Knotenabschluss');
+    await t.run('add_entity', { ref: 'EntitySpec.box', position: [4, 0, 0] });
+    const b = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[1].id, summary: 'B' });
+    expect(b.content).toContain('1 seit dem letzten Knotenabschluss');
+    const nodes = listPlans(t.ctx)[0].nodes;
+    expect(nodes[0].result?.entityIds.length).toBe(2);
+    expect(nodes[1].result?.entityIds.length).toBe(1);
+    expect(nodes[0].result?.entityIds).not.toContain(nodes[1].result?.entityIds[0]);
+    // Neuer Auftrag (neue createdSince-Funktion): Objekte, die schon einem Knoten gehören, bleiben bei ihm.
+    t.ctx.createdSince = () => t.store.getState().order.filter((i) => !startIds.has(i));
+    const c = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[2].id, summary: 'C' });
+    expect(listPlans(t.ctx)[0].nodes[2].result?.entityIds.length).toBe(0);
+    expect(c.content).toContain('keine Objekte zugeordnet');
+  });
+
+  it('plan_complete_node mit status partial: Nachfolger werden ausführbar, Knoten zählt nicht als fertig', async () => {
+    const t = setup();
+    await t.run('plan_create', house);
+    const [plan] = listPlans(t.ctx);
+    const r = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[0].id, summary: 'halb', status: 'partial' });
+    expect(r.ok).toBe(true);
+    expect(r.content).toContain('teilweise fertig');
+    const after = listPlans(t.ctx)[0];
+    expect(after.nodes[0].status).toBe('partial');
+    expect(isRunnable(after, after.nodes[1].id)).toBe(true);
+    expect(isQueueable(after, after.nodes[1].id)).toBe(true);
+    expect(runOrder(after)).toEqual([after.nodes[1].id]);
+    const list = await t.run('plan_get', {});
+    expect(list.content).toContain('0/2 fertig, 1 teilweise');
+    expect((await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[1].id, summary: 's', status: 'failed' })).ok).toBe(false);
+  });
+
+  it('plan_complete_node ohne summary setzt einen Standardtext, falscher Typ erklärt mit Beispiel', async () => {
+    const t = setup();
+    await t.run('plan_create', house);
+    const [plan] = listPlans(t.ctx);
+    const r = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[0].id });
+    expect(r.ok).toBe(true);
+    expect(r.content).toContain('summary fehlte');
+    expect(listPlans(t.ctx)[0].nodes[0].result?.summary).toContain('Fundament');
+    const bad = await t.run('plan_complete_node', { plan: plan.id, node: plan.nodes[1].id, summary: 42 });
+    expect(bad.ok).toBe(false);
+    expect(bad.content).toContain('z. B. summary:');
   });
 
   it('plan_update_node verbietet „done“ und „running“, erlaubt open/failed/disabled', async () => {

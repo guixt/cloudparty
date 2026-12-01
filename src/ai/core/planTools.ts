@@ -44,7 +44,8 @@ function stringList(v: unknown, label: string, max: number): string[] {
 
 function progress(plan: PlanSpec): string {
   const live = plan.nodes.filter((n) => n.status !== 'disabled');
-  return `${live.filter((n) => n.status === 'done').length}/${live.length} fertig`;
+  const partial = live.filter((n) => n.status === 'partial').length;
+  return `${live.filter((n) => n.status === 'done').length}/${live.length} fertig${partial ? `, ${partial} teilweise` : ''}`;
 }
 
 /** Knoten ohne jede Verbindung in einem Plan mit mehreren Knoten: Hinweis, dass plan_connect sie verbinden kann. */
@@ -64,6 +65,32 @@ function edgeList(v: unknown, plan: PlanSpec): Array<{ from: string; to: string 
     const e = raw as Record<string, unknown>;
     return { from: needNode(plan, e.from), to: needNode(plan, e.to) };
   });
+}
+
+/** Je Auftrag (erkennbar an seiner createdSince-Funktion) die Objekte, die schon bei einem Knotenabschluss vorlagen. */
+const handedOutByRun = new WeakMap<() => string[], Set<string>>();
+function handedOut(run: () => string[]): Set<string> {
+  let set = handedOutByRun.get(run);
+  if (!set) handedOutByRun.set(run, (set = new Set()));
+  return set;
+}
+
+/** Objekt-ids, die schon im Ergebnis eines anderen Knotens (in irgendeinem Plan) stehen. */
+function ownedEntities(ctx: ToolContext, exceptNode: string): Set<string> {
+  const owned = new Set<string>();
+  for (const p of listPlans(pctx(ctx))) for (const n of p.nodes) if (n.id !== exceptNode) for (const id of n.result?.entityIds ?? []) owned.add(id);
+  return owned;
+}
+
+/** Zusammenfassung prüfen und kürzen; fehlt sie, entsteht ein kurzer Standardtext. */
+function completeSummary(raw: unknown, title: string, count: number): { text: string; generated: boolean } {
+  if (raw !== undefined && raw !== null && typeof raw !== 'string') {
+    return fail('summary muss ein kurzer Text sein, z. B. summary: "Erdgeschoss-Wände 12 × 8 m, Mitte (10, 0, 5), Gruppe Wände EG".');
+  }
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (text === '') return { text: `${title.slice(0, 80)}: ${count} Objekte gebaut (ohne Zusammenfassung).`, generated: true };
+  // Zu lange Zusammenfassungen kürzen statt ablehnen (spart eine Runde).
+  return { text: text.length > PLAN_LIMITS.summary ? `${text.slice(0, PLAN_LIMITS.summary - 1)}…` : text, generated: false };
 }
 
 export const planHandlers: Record<string, Handler> = registerHandlers({
@@ -179,10 +206,7 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
   plan_complete_node(input, ctx) {
     const plan = needPlan(ctx, input.plan);
     const node = needNode(plan, input.node);
-    // Zu lange Zusammenfassungen kürzen statt ablehnen (spart eine Runde).
-    const rawSummary = str(input.summary, 'summary', 5000, true);
-    const summary = rawSummary.length > PLAN_LIMITS.summary ? `${rawSummary.slice(0, PLAN_LIMITS.summary - 1)}…` : rawSummary;
-    if (summary.trim() === '') fail('summary darf nicht leer sein.');
+    const status: 'done' | 'partial' = input.status === undefined || input.status === 'done' ? 'done' : input.status === 'partial' ? 'partial' : fail('status muss done (fertig) oder partial (teilweise fertig, Nachfolger dürfen starten) sein.');
     const wanted = stringList(input.entity_ids, 'entity_ids', PLAN_LIMITS.resultEntities * 4);
     const { entities, order } = ctx.store.getState();
     const ids: string[] = [];
@@ -195,11 +219,15 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
         else dropped += 1;
       }
     }
-    // Keine (gültigen) ids genannt: nimm, was in diesem Auftrag neu entstanden ist.
-    let fromRun = false;
+    // Keine (gültigen) ids genannt: nur, was seit dem letzten Knotenabschluss in diesem Auftrag neu entstanden ist
+    // und noch keinem anderen Knoten gehört (sonst bekäme jeder Knoten eines langen Auftrags dieselben Objekte).
+    let auto = 0;
     if (ids.length === 0 && ctx.createdSince) {
-      ids.push(...ctx.createdSince());
-      fromRun = ids.length > 0;
+      const handed = handedOut(ctx.createdSince);
+      const owned = ownedEntities(ctx, node);
+      const fresh = ctx.createdSince().filter((id) => !handed.has(id) && !owned.has(id));
+      ids.push(...fresh);
+      auto = fresh.length;
     }
     const entityIds = [...new Set(ids)].slice(0, PLAN_LIMITS.resultEntities);
     let group = input.group === undefined ? undefined : str(input.group, 'group', 100);
@@ -207,8 +235,16 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
       const groups = new Set(entityIds.map((id) => entities[id]?.group));
       if (groups.size === 1) group = [...groups][0];
     }
-    guard(() => updateNode(pctx(ctx), plan.id, node, { status: 'done', result: { entityIds, summary, ...(group ? { group } : {}) } }));
-    const note = (dropped > 0 ? ` (${dropped} unbekannte ids ignoriert)` : '') + (fromRun ? ' (die in diesem Auftrag neu gebauten Objekte wurden automatisch zugeordnet)' : '');
-    return ok(`Knoten als fertig gespeichert mit ${entityIds.length} Objekten${note}.`, `Knoten fertig (${entityIds.length} Objekte)`, true);
+    const summary = completeSummary(input.summary, plan.nodes.find((n) => n.id === node)?.title ?? 'Knoten', entityIds.length);
+    guard(() => updateNode(pctx(ctx), plan.id, node, { status, result: { entityIds, summary: summary.text, ...(group ? { group } : {}) } }));
+    if (ctx.createdSince) for (const id of ctx.createdSince()) handedOut(ctx.createdSince).add(id);
+    const notes = [
+      dropped > 0 ? `${dropped} unbekannte ids ignoriert` : '',
+      auto > 0 ? `${auto} seit dem letzten Knotenabschluss neu gebaute Objekte automatisch zugeordnet; gib künftig entity_ids oder group an, damit die Zuordnung sicher stimmt` : '',
+      entityIds.length === 0 && wanted.length === 0 ? 'keine Objekte zugeordnet; gib entity_ids oder group an' : '',
+      summary.generated ? 'summary fehlte, ein kurzer Standardtext wurde eingesetzt' : '',
+    ].filter(Boolean);
+    const label = status === 'partial' ? 'teilweise fertig' : 'fertig';
+    return ok(`Knoten als ${label} gespeichert mit ${entityIds.length} Objekten${notes.length ? ` (${notes.join('; ')})` : ''}.`, `Knoten ${label} (${entityIds.length} Objekte)`, true);
   },
 });

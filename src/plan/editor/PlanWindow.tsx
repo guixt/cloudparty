@@ -350,7 +350,7 @@ function Sidebar({ ctx, pctx, plan, node, canBuild, act }: SideProps) {
         <div className="pe-btnrow">
           {(s === 'open' || s === 'failed') && <button type="button" className="cp-button" data-testid="plan-disable" disabled={!canBuild} onClick={() => patch({ status: 'disabled' })}>Deaktivieren</button>}
           {s === 'disabled' && <button type="button" className="cp-button" data-testid="plan-enable" disabled={!canBuild} onClick={() => patch({ status: 'open' })}>Aktivieren</button>}
-          {(s === 'done' || s === 'failed') && <button type="button" className="cp-button" data-testid="plan-reset" disabled={!canBuild} onClick={() => patch({ status: 'open', result: null })}>{s === 'failed' ? 'Zurücksetzen auf offen' : 'Als offen zurücksetzen'}</button>}
+          {(s === 'done' || s === 'partial' || s === 'failed') && <button type="button" className="cp-button" data-testid="plan-reset" disabled={!canBuild} onClick={() => patch({ status: 'open', result: null })}>{s === 'failed' ? 'Zurücksetzen auf offen' : 'Als offen zurücksetzen'}</button>}
         </div>
       </div>
       {node.result && (

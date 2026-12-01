@@ -48,6 +48,7 @@ export function runBlockReason(plan: PlanSpec, nodeId: string, canBuild: boolean
   if (n.status === 'queued') return 'Der Knoten wartet schon in der Warteschlange.';
   if (n.status === 'done') return 'Der Knoten ist schon fertig. Erst auf offen zurücksetzen.';
   if (n.status === 'disabled') return 'Der Knoten ist deaktiviert.';
+  if (n.status === 'partial') return 'Der Knoten ist teilweise fertig. Erst auf offen zurücksetzen.';
   if (!isQueueable(plan, nodeId)) return 'Vorgänger noch nicht fertig (oder eingereiht).';
   return null;
 }
@@ -58,7 +59,7 @@ export function runAllBlockReason(plan: PlanSpec, canBuild: boolean): string | n
   return null;
 }
 
-export const STATUS_LABEL: Record<PlanStatus, string> = { open: 'Offen', queued: 'Wartet', running: 'Läuft', done: 'Fertig', failed: 'Fehler', disabled: 'Deaktiviert' };
+export const STATUS_LABEL: Record<PlanStatus, string> = { open: 'Offen', queued: 'Wartet', running: 'Läuft', done: 'Fertig', partial: 'Teilweise', failed: 'Fehler', disabled: 'Deaktiviert' };
 
 export const previewNotes = (notes: string, max = 70): string => {
   const t = notes.replace(/\s+/g, ' ').trim();

@@ -101,7 +101,7 @@ export const planToolDefs: AiToolDefinition[] = [
   {
     name: 'plan_complete_node',
     description:
-      'Meldet einen Knoten als fertig und verknüpft ihn mit dem, was du dafür gebaut hast: `entity_ids` = ids der angelegten Objekte, `group` = Gruppen-id (falls gruppiert), `summary` = kurze Beschreibung mit den wichtigen Maßen und Positionen, auf die spätere Knoten aufbauen können. Rufe das am Ende der Arbeit an einem Knoten immer auf.',
+      'Meldet einen Knoten als fertig und verknüpft ihn mit dem, was du dafür gebaut hast: `entity_ids` = ids der angelegten Objekte, `group` = Gruppen-id (falls gruppiert), `summary` = kurze Beschreibung mit den wichtigen Maßen und Positionen, auf die spätere Knoten aufbauen können. Ohne `entity_ids` und `group` werden nur die seit dem letzten Knotenabschluss in diesem Auftrag neu gebauten Objekte zugeordnet, die noch keinem Knoten gehören. `status: "partial"` = teilweise fertig (Nachfolger dürfen starten, der Knoten bleibt offen sichtbar). Rufe das am Ende der Arbeit an einem Knoten immer auf.',
     input_schema: {
       type: 'object',
       properties: {
@@ -110,6 +110,7 @@ export const planToolDefs: AiToolDefinition[] = [
         summary: { type: 'string', maxLength: 400 },
         entity_ids: { type: 'array', items: { type: 'string' }, maxItems: 300 },
         group: { type: 'string' },
+        status: { enum: ['done', 'partial'] },
       },
       required: ['plan', 'node', 'summary'],
     },
