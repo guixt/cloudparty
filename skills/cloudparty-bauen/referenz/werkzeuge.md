@@ -2,7 +2,7 @@
 # Werkzeuge
 
 ## get_world
-Liefert eine Zusammenfassung der Welt: Inselgröße, Himmel, alle Objekte (id, Name, Typ, Position, Größe, Farbe, ob Skript/Medien/Physik), Position des Nutzer-Avatars und den Katalog verfügbarer Bausteine. Gruppen mit mindestens 3 Teilen (Mauern, Türme) stehen als EINE Zeile mit Gruppen-id, Anzahl und grobem Rahmen; `group` listet die Mitglieder einer Gruppe, `name_contains` filtert nach Namen. Das Ergebnis ist groß: rufe es selten auf (die Ergebnisse der Bauwerkzeuge nennen schon Gruppen-id und Maße).
+Liefert eine Zusammenfassung der Welt: Inselgröße, Himmel, alle Objekte (id, Name, Typ, Position, Größe, Farbe, ob Skript/Medien/Physik), Position des Nutzer-Avatars und den Katalog verfügbarer Bausteine. Gruppen mit mindestens 3 Teilen (Mauern, Türme) stehen als EINE Zeile mit Gruppen-id, Anzahl und grobem Rahmen; `group` listet die Mitglieder einer Gruppe, `name_contains` filtert nach Namen. Räumlich filtern mit `bbox`, `y_range` (z. B. ein Stockwerk) oder `radius` um `center`; `summary: true` liefert nur Zähler je Gruppe und ref und die Gesamtmaße. Bei vielen Zeilen mit `limit` blättern und mit dem gemeldeten `naechster_cursor` als `cursor` fortsetzen. Ungefiltert ist das Ergebnis groß: rufe es selten auf (die Ergebnisse der Bauwerkzeuge nennen schon Gruppen-id und Maße).
 
 ## add_entity (ändert die Welt)
 Platziert einen neuen Baustein. `ref` stammt aus dem Katalog von get_world (z. B. EntitySpec.box, EntitySpec.bench, EntitySpec.tree). Grundformen (box, sphere, cylinder, cone, plane, torus) sind um `position` zentriert (ein Würfel der Größe 1 auf dem Boden hat y = 0.5); zusammengesetzte Bausteine (Bank, Baum, Laterne, Tafeln …) haben ihren Ursprung am Boden (y = 0).
