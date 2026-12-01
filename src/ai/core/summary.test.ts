@@ -109,3 +109,15 @@ describe('quiet bei verändernden Werkzeugen', () => {
     expect((await executeTool('add_entity', { ref: 'EntitySpec.box', position: [0, 0.5, 0], quiet: 'ja' }, s.ctx, s.counters())).ok).toBe(false);
   });
 });
+
+describe('get_world: Freiformen im Bereich', () => {
+  it('findet eine Freiform über ihre echte Hülle, nicht über die Skalierung', async () => {
+    const { store, ctx, counters } = setup();
+    const e = createEntityFromPrefab('EntitySpec.freeform', [0, 0, 0]);
+    e.id = 'w1';
+    e.state = { kind: 'sweep', path: [{ p: [0, 10] }, { p: [0, 20] }], height: 0.05, thickness: 2 };
+    store.getState().addEntity(e, { source: 'local' });
+    const r = await executeTool('get_world', { bbox: [[-5, -1, 15], [5, 1, 16]] }, ctx, counters());
+    expect(data(r.content).im_bereich).toBe(1);
+  });
+});

@@ -1,6 +1,6 @@
 /** KI-Werkzeuge (Schemas): Gekrümmte Flächen (Freiform): Bogenwand, Drehkörper, Kontrollpunkt-Fläche, Lamellenwand. Handler: src/ai/core/freeformTools.ts. */
 import type { AiToolDefinition } from './types';
-import { vec3 } from './schemaParts';
+import { vec3, quietProp } from './schemaParts';
 import { FREEFORM_LIMITS } from '../freeform/types';
 import { FREEFORM_MIN_WALL_HEIGHT } from '../freeform/sanitize';
 
@@ -40,6 +40,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
     input_schema: {
       type: 'object',
       properties: {
+        ...quietProp,
         path: {
           type: 'array',
           minItems: 2,
@@ -74,6 +75,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
     input_schema: {
       type: 'object',
       properties: {
+        ...quietProp,
         profile: { type: 'array', minItems: 2, maxItems: FREEFORM_LIMITS.maxPoints, items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } },
         sweep_degrees: { type: 'number', minimum: 1, maximum: 360 },
         start_degrees: { type: 'number' },
@@ -93,6 +95,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
     input_schema: {
       type: 'object',
       properties: {
+        ...quietProp,
         grid: { type: 'array', minItems: 2, maxItems: FREEFORM_LIMITS.maxGrid, items: { type: 'array', minItems: 2, maxItems: FREEFORM_LIMITS.maxGrid, items: vec3 } },
         degree: { enum: [1, 2, 3], description: 'Grad in u (Spalten); ohne degree_v auch in v' },
         degree_v: { enum: [1, 2, 3], description: 'Grad in v (Zeilen)' },
@@ -135,6 +138,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
     input_schema: {
       type: 'object',
       properties: {
+        ...quietProp,
         shape: { enum: ['kugel', 'kuppel', 'zylinder', 'kegel', 'torus', 'kapsel'] },
         radius: { type: 'number', minimum: 0.05, maximum: 100 },
         radius_z: { type: 'number', minimum: 0.05, maximum: 100 },

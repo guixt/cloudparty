@@ -1,6 +1,7 @@
 /** KI-Werkzeuge (Schemas): Bauen: Mauern, Balken, Anordnungen, Maße, Überschneidungen. Die Handler stehen in src/ai/core. */
 import type { AiToolDefinition } from './types';
-import { vec3, material, physics, particles, transformProps } from './schemaParts';
+import { AI_LIMITS } from './limits';
+import { vec3, material, physics, particles, transformProps, quietProp } from './schemaParts';
 
 export const buildToolDefs: AiToolDefinition[] = [
   {
@@ -10,6 +11,7 @@ export const buildToolDefs: AiToolDefinition[] = [
     input_schema: {
       type: 'object',
       properties: {
+        ...quietProp,
         from: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
         to: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
         height: { type: 'number', minimum: 0.2, maximum: 60 },
@@ -54,14 +56,15 @@ export const buildToolDefs: AiToolDefinition[] = [
   {
     name: 'array',
     description:
-      'Legt viele Kopien eines Bausteins (`ref`) oder eines vorhandenen Objekts bzw. einer Gruppe (`source` = id oder „grp_…“, übernimmt alle Eigenschaften inkl. Material und Freiform-Zustand) in einem Muster an: Zinnen, Säulen, Zaun, Sitzreihen, Laternen. Kopien eines Einzelobjekts bilden eine Sammelgruppe; eine Gruppe wird je Position als eigene neue Gruppe kopiert (Bezugspunkt = Bodenmitte der Gruppe, relative Lage bleibt). `pattern`: circle (`count`, `radius`, `center` [x,y,z], optional `start_degrees`, `face_center` = Vorderseite (+Z) zeigt zur Mitte), line (`count`, `start` [x,y,z], `step` [dx,dy,dz] pro Stück) oder grid (`rows`, `cols`, `spacing` [dx, dz], `origin` [x,y,z]) oder path (`path` = Punkte [x,z] oder {p:[x,z], bulge} wie bei add_curved_wall, `spacing` = Abstand in m entlang des Pfades oder `count`, `y` = Höhe, `align` tangent (Standard, lokale X-Achse in Laufrichtung) oder none, optional `jitter` in m mit `seed`). `y` ist wie bei add_entity die Position des Ursprungs (Grundformen: Mitte, Bausteine: Boden). Gemeinsame Größe, Material, Physik, Drehung für alle Kopien (nur mit ref); höchstens 100 Stück.',
+      'Legt viele Kopien eines Bausteins (`ref`) oder eines vorhandenen Objekts bzw. einer Gruppe (`source` = id oder „grp_…“, übernimmt alle Eigenschaften inkl. Material und Freiform-Zustand) in einem Muster an: Zinnen, Säulen, Zaun, Sitzreihen, Laternen. Kopien eines Einzelobjekts bilden eine Sammelgruppe; eine Gruppe wird je Position als eigene neue Gruppe kopiert (Bezugspunkt = Bodenmitte der Gruppe, relative Lage bleibt). `pattern`: circle (`count`, `radius`, `center` [x,y,z], optional `start_degrees`, `face_center` = Vorderseite (+Z) zeigt zur Mitte), line (`count`, `start` [x,y,z], `step` [dx,dy,dz] pro Stück) oder grid (`rows`, `cols`, `spacing` [dx, dz], `origin` [x,y,z]) oder path (`path` = Punkte [x,z] oder {p:[x,z], bulge} wie bei add_curved_wall, `spacing` = Abstand in m entlang des Pfades oder `count`, `y` = Höhe, `align` tangent (Standard, lokale X-Achse in Laufrichtung) oder none, optional `jitter` in m mit `seed`). `y` ist wie bei add_entity die Position des Ursprungs (Grundformen: Mitte, Bausteine: Boden). Gemeinsame Größe, Material, Physik, Drehung für alle Kopien (nur mit ref); höchstens ' + AI_LIMITS.maxPerCall + ' Teile je Aufruf.',
     input_schema: {
       type: 'object',
       properties: {
+        ...quietProp,
         ref: { type: 'string' },
         source: { type: 'string', description: 'id eines vorhandenen Objekts oder einer Gruppe als Vorlage (statt ref)' },
         pattern: { enum: ['circle', 'line', 'grid', 'path'] },
-        count: { type: 'integer', minimum: 2, maximum: 100 },
+        count: { type: 'integer', minimum: 2, maximum: AI_LIMITS.maxPerCall },
         radius: { type: 'number' },
         center: vec3,
         start_degrees: { type: 'number' },

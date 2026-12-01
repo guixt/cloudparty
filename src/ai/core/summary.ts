@@ -1,4 +1,5 @@
 /** Weltzusammenfassung für get_world. Alles Weltmaterial gilt als Daten und wird abgegrenzt. */
+import { FREEFORM_REF, freeformBounds } from '../../../shared/freeform';
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { DEFAULT_ISLAND, type EntitySpec, type Vec3 } from '../../../shared/types';
 import type { WorldState } from '../../core/store';
@@ -114,11 +115,46 @@ export function prefabCatalog() {
 /** Gruppen ab dieser Mitgliederzahl erscheinen in get_world als eine Zeile (spart bei Steinbauten sehr viele Tokens). */
 export const COLLAPSE_GROUP_AT = 3;
 
-/** Grober Rahmen aus Position ± halbe Skalierung (Näherung, ohne Drehung). */
+/** Freiformen: echte lokale Hülle aus den Parametern, mit Skalierung, Drehung und Lage in die Welt gerechnet. */
+function freeformWorldBox(e: EntitySpec): { min: Vec3; max: Vec3 } | null {
+  if (e.ref !== FREEFORM_REF || !e.state) return null;
+  let local: { min: Vec3; max: Vec3 };
+  try {
+    local = freeformBounds(e.state as never);
+  } catch {
+    return null;
+  }
+  const { pos, rot, scale } = e.transform;
+  const [qx, qy, qz, qw] = rot;
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < 8; k++) {
+    const v: Vec3 = [(k & 1 ? local.max[0] : local.min[0]) * scale[0], (k & 2 ? local.max[1] : local.min[1]) * scale[1], (k & 4 ? local.max[2] : local.min[2]) * scale[2]];
+    // v' = v + 2w(q×v) + 2 q×(q×v)
+    const cx = qy * v[2] - qz * v[1], cy = qz * v[0] - qx * v[2], cz = qx * v[1] - qy * v[0];
+    const dx = qy * cz - qz * cy, dy = qz * cx - qx * cz, dz = qx * cy - qy * cx;
+    const w: Vec3 = [v[0] + 2 * (qw * cx + dx) + pos[0], v[1] + 2 * (qw * cy + dy) + pos[1], v[2] + 2 * (qw * cz + dz) + pos[2]];
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], w[i]);
+      max[i] = Math.max(max[i], w[i]);
+    }
+  }
+  return { min, max };
+}
+
+/** Grober Rahmen aus Position ± halbe Skalierung (Näherung, ohne Drehung); Freiformen mit ihrer echten Hülle. */
 function roughBounds(members: EntitySpec[]): { min: Vec3; max: Vec3 } {
   const min: Vec3 = [Infinity, Infinity, Infinity];
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const e of members) {
+    const ff = freeformWorldBox(e);
+    if (ff) {
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i], ff.min[i]);
+        max[i] = Math.max(max[i], ff.max[i]);
+      }
+      continue;
+    }
     for (let i = 0; i < 3; i++) {
       const half = Math.max(e.transform.scale[i], 0.1) / 2;
       min[i] = Math.min(min[i], e.transform.pos[i] - half);
