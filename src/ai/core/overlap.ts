@@ -189,20 +189,25 @@ const axisName = (v: Vec3): string => {
 };
 
 /** Text für die KI: wer überschneidet sich mit wem und wie tief; Paare derselben Gruppen werden zusammengefasst. */
-export function describeOverlaps(entities: Record<string, EntitySpec>, result: { overlaps: Overlap[]; total: number; all?: Overlap[] }): string {
+export function describeOverlaps(
+  entities: Record<string, EntitySpec>,
+  result: { overlaps: Overlap[]; total: number; all?: Overlap[] },
+  options: { maxRows?: number; byCategory?: boolean; hidden?: number } = {},
+): string {
+  const maxRows = options.maxRows ?? 8;
   const name = (id: string) => entities[id]?.name || entities[id]?.ref.replace('EntitySpec.', '') || id;
   const label = (id: string) => {
     const e = entities[id];
     return e?.group ? `Gruppe „${e.groupName || 'ohne Namen'}“ (${e.group})` : `„${name(id)}“ (${id})`;
   };
   const list = result.all ?? result.overlaps;
-  const groups = new Map<string, { a: string; b: string; count: number; depth: number; axis: Vec3; at?: Vec3 }>();
+  const groups = new Map<string, { a: string; b: string; count: number; depth: number; axis: Vec3; at?: Vec3; category: string }>();
   for (const o of list) {
     const la = label(o.a);
     const lb = label(o.b);
     const key = la < lb ? `${la}|${lb}` : `${lb}|${la}`;
     const g = groups.get(key);
-    if (!g) groups.set(key, { a: la, b: lb, count: 1, depth: o.depth, axis: o.axis, at: o.at });
+    if (!g) groups.set(key, { a: la, b: lb, count: 1, depth: o.depth, axis: o.axis, at: o.at, category: options.byCategory ? pairCategory(entities, o) : '' });
     else {
       g.count += 1;
       if (o.depth > g.depth) {
@@ -214,9 +219,17 @@ export function describeOverlaps(entities: Record<string, EntitySpec>, result: {
   }
   const rows = [...groups.values()].sort((x, y) => y.depth - x.depth);
   const where = (at?: Vec3) => (at ? `, tiefste Stelle bei [${at.map(r).join(', ')}]` : '');
-  const lines = rows.slice(0, 8).map((g) => `${g.a} ↔ ${g.b}: ${g.count === 1 ? '1 Paar' : `${g.count} Paare`}, bis ${r(g.depth)} m ineinander, kleinste Verschiebung entlang ${axisName(g.axis)}${where(g.at)}`);
-  const more = rows.length > 8 ? `\n… und ${rows.length - 8} weitere Kombinationen` : '';
-  return `ACHTUNG – Überschneidungen (${result.total} Paar${result.total === 1 ? '' : 'e'}):\n${lines.join('\n')}${more}\nPrüfe, ob das gewollt ist (z. B. Dachbalken, der in einer Wand steckt). Sonst verschiebe das neue Teil oder die ganze Gruppe gezielt (update_entity mit move_by, mindestens um die genannte Tiefe entlang der Achse) statt alles zu entfernen und neu zu bauen. Steht eine Wand in der Bodenplatte, hebe sie (origin y) auf die Oberkante der Platte.`;
+  const line = (g: (typeof rows)[number]) => `${g.a} ↔ ${g.b}: ${g.count === 1 ? '1 Paar' : `${g.count} Paare`}, bis ${r(g.depth)} m ineinander, kleinste Verschiebung entlang ${axisName(g.axis)}${where(g.at)}`;
+  const shown = rows.slice(0, maxRows);
+  let lines: string[];
+  if (options.byCategory) {
+    const byCat = new Map<string, typeof rows>();
+    for (const g of shown) byCat.set(g.category, [...(byCat.get(g.category) ?? []), g]);
+    lines = [...byCat].flatMap(([cat, gs]) => [`[${cat}]`, ...gs.map(line)]);
+  } else lines = shown.map(line);
+  const more = rows.length > maxRows ? `\n… und ${rows.length - maxRows} weitere Kombinationen (limit erhöhen, filtern oder format: "json" für die vollständige Liste)` : '';
+  const hidden = options.hidden ? `, ${options.hidden} gewollte ausgeblendet` : '';
+  return `ACHTUNG – Überschneidungen (${result.total} Paar${result.total === 1 ? '' : 'e'}${hidden}):\n${lines.join('\n')}${more}\nPrüfe, ob das gewollt ist (z. B. Dachbalken, der in einer Wand steckt; gewollte Paare mit check_overlaps mark_intended ausblenden). Sonst verschiebe das neue Teil oder die ganze Gruppe gezielt (update_entity mit move_by, mindestens um die genannte Tiefe entlang der Achse) statt alles zu entfernen und neu zu bauen. Steht eine Wand in der Bodenplatte, hebe sie (origin y) auf die Oberkante der Platte.`;
 }
 
 // ---------------------------------------------------------------- Spalten
@@ -351,4 +364,106 @@ export function describeBelowSurface(entities: Record<string, EntitySpec>, list:
   const name = (id: string) => entities[id]?.name || entities[id]?.ref.replace('EntitySpec.', '') || id;
   const shown = list.slice(0, 5).map((x) => `„${name(x.id)}“ (${x.id}) ${r(x.depth)} m`).join(', ');
   return `Hinweis: Diese Teile stecken unter der Inseloberfläche (y = 0): ${shown}${list.length > 5 ? ` und ${list.length - 5} weitere` : ''}. Grundformen sind um ihre Position zentriert: ein Würfel mit Höhe h steht bei y = h/2 auf dem Boden.`;
+}
+
+// ---------------------------------------------------------------- Filter, Kategorien, gewollte Paare (check_overlaps)
+
+export type OverlapCategory = 'Struktur' | 'Möbel' | 'Natur' | 'Sonstiges';
+export const OVERLAP_CATEGORIES: readonly OverlapCategory[] = ['Struktur', 'Möbel', 'Natur', 'Sonstiges'];
+
+const CATEGORY_WORDS: Array<[OverlapCategory, RegExp]> = [
+  ['Natur', /baum|busch|strauch|pflanze|blume|gras|hecke|fels|teich|tree|bush|plant|flower|rock/],
+  ['Möbel', /tisch|stuhl|bett|sofa|couch|schrank|regal|bank|sessel|lampe|kommode|theke|tresen|hocker|teppich|möbel|kissen|vase|spiegel|table|chair|\bbed\b|shelf|desk|lamp/],
+  ['Struktur', /wand|mauer|boden|decke|dach|platte|säule|pfeiler|balken|treppe|stufe|geländer|tür|fenster|rahmen|fundament|etage|geschoss|turm|zaun|rampe|brücke|sockel|fassade|spindel|wall|floor|roof|beam|stair|pillar|column/],
+];
+
+/** Grobe Kategorie aus Name, Gruppenname und ref (für die Gliederung der Ausgabe). */
+export function categoryOf(e: EntitySpec | undefined): OverlapCategory {
+  if (!e) return 'Sonstiges';
+  const text = `${e.name ?? ''} ${e.groupName ?? ''} ${e.ref.replace('EntitySpec.', '')}`.toLowerCase();
+  for (const [cat, re] of CATEGORY_WORDS) if (re.test(text)) return cat;
+  if (e.ref === BRICK_REF) return 'Struktur';
+  return 'Sonstiges';
+}
+
+/** Kategorie eines Paares, z. B. „Struktur ↔ Möbel“ (feste Reihenfolge). */
+export function pairCategory(entities: Record<string, EntitySpec>, o: { a: string; b: string }): string {
+  const ca = categoryOf(entities[o.a]);
+  const cb = categoryOf(entities[o.b]);
+  if (ca === cb) return ca;
+  return OVERLAP_CATEGORIES.indexOf(ca) < OVERLAP_CATEGORIES.indexOf(cb) ? `${ca} ↔ ${cb}` : `${cb} ↔ ${ca}`;
+}
+
+/** Ablage gewollter Durchdringungen: world.extensions['cloudparty.ai.intended']. */
+export const INTENDED_KEY = 'cloudparty.ai.intended';
+export const MAX_INTENDED = 2000;
+
+export interface IntendedOverlaps {
+  /** Paare als „idA|idB“ (sortiert). */
+  pairs: string[];
+  /** Objekt- oder Gruppen-ids, deren Überschneidungen alle gewollt sind. */
+  ids: string[];
+}
+
+export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+export function readIntended(raw: unknown): IntendedOverlaps {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return { pairs: list(o.pairs), ids: list(o.ids) };
+}
+
+/** Fügt gewollte Paare/ids hinzu (ohne Doppelte; bei Überlauf fallen die ältesten weg). */
+export function mergeIntended(base: IntendedOverlaps, pairs: ReadonlyArray<readonly [string, string]>, ids: readonly string[]): IntendedOverlaps {
+  const p = new Set(base.pairs);
+  for (const [a, b] of pairs) p.add(pairKey(a, b));
+  const i = new Set([...base.ids, ...ids]);
+  return { pairs: [...p].slice(-MAX_INTENDED), ids: [...i].slice(-MAX_INTENDED) };
+}
+
+/** Ist das Paar als gewollt markiert (direkt, über ein Objekt oder über dessen Gruppe)? */
+export function isIntended(entities: Record<string, EntitySpec>, intended: IntendedOverlaps, o: { a: string; b: string }): boolean {
+  if (intended.pairs.length === 0 && intended.ids.length === 0) return false;
+  // Jede Seite zählt als Objekt-id und, falls vorhanden, als Gruppen-id.
+  const keys = (id: string) => (entities[id]?.group ? [id, entities[id].group as string] : [id]);
+  const ids = new Set(intended.ids);
+  if (keys(o.a).some((k) => ids.has(k)) || keys(o.b).some((k) => ids.has(k))) return true;
+  const pairs = new Set(intended.pairs);
+  return keys(o.a).some((ka) => keys(o.b).some((kb) => pairs.has(pairKey(ka, kb))));
+}
+
+export interface OverlapRow {
+  a: string;
+  b: string;
+  nameA: string;
+  nameB: string;
+  groupA?: string;
+  groupB?: string;
+  depth: number;
+  axis: string;
+  category: string;
+  at?: Vec3;
+}
+
+/** Vollständige Liste für die JSON-Ausgabe. */
+export function overlapRows(entities: Record<string, EntitySpec>, list: readonly Overlap[]): OverlapRow[] {
+  const name = (id: string) => entities[id]?.name || entities[id]?.ref.replace('EntitySpec.', '') || id;
+  return list.map((o) => ({
+    a: o.a,
+    b: o.b,
+    nameA: name(o.a),
+    nameB: name(o.b),
+    ...(entities[o.a]?.group ? { groupA: entities[o.a].group } : {}),
+    ...(entities[o.b]?.group ? { groupB: entities[o.b].group } : {}),
+    depth: r(o.depth),
+    axis: axisName(o.axis),
+    category: pairCategory(entities, o),
+    ...(o.at ? { at: [r(o.at[0]), r(o.at[1]), r(o.at[2])] as Vec3 } : {}),
+  }));
+}
+
+/** Liegt die Mitte des Objekts in der Box [[min], [max]]? */
+export function insideBox(e: EntitySpec, box: readonly [Vec3, Vec3]): boolean {
+  const c = obbOf(e)?.center ?? e.transform.pos;
+  return c.every((v, i) => v >= box[0][i] && v <= box[1][i]);
 }
