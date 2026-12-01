@@ -64,7 +64,10 @@ export type AiToolName =
   | 'get_freeform'
   | 'polyhaven_search'
   | 'polyhaven_place'
-  | 'polyhaven_texture';
+  | 'polyhaven_texture'
+  | 'add_stair'
+  | 'add_railing'
+  | 'add_colonnade';
 
 export interface AiToolDefinition {
   name: AiToolName;

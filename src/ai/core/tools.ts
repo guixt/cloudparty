@@ -33,6 +33,7 @@ import './placeTools';
 import './scriptTestTools';
 import './imageTools';
 import './freeformTools';
+import './generatorTools';
 import './noteTools';
 import './askTools';
 import './wishTools';
