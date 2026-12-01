@@ -3,7 +3,7 @@
  * Läuft im Browser und in Node: keine DOM- oder Node-APIs.
  */
 import { z } from 'zod';
-import { DEFAULT_ISLAND, IDENTITY_TRANSFORM, type Quat, type Vec3, type WorldSpec } from '../types';
+import { DEFAULT_ISLAND, ENTITY_META_MAX_LENGTH, IDENTITY_TRANSFORM, type Quat, type Vec3, type WorldSpec } from '../types';
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -146,6 +146,13 @@ export const entitySchema = z.object({
   group: z.string().optional(),
   groupName: z.string().optional(),
   graph: graphSchema.optional(),
+  meta: z
+    .object({
+      by: z.string().max(ENTITY_META_MAX_LENGTH).optional(),
+      session: z.string().max(ENTITY_META_MAX_LENGTH).optional(),
+      at: z.number().finite().nonnegative().optional(),
+    })
+    .optional(),
 });
 
 const ELEVATION_MSG = 'Elevation muss zwischen -90 und 90 Grad liegen';

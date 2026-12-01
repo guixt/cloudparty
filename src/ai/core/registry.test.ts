@@ -73,8 +73,8 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['polyhaven_place', true],
   ['polyhaven_texture', true],
 ];
-const EXPECTED_JSON_LENGTH = 81136;
-const EXPECTED_JSON_SHA256 = 'af2343737fdcd06f5a6eed18e419510bbf3c04d36c333caad6b684fd02b36014';
+const EXPECTED_JSON_LENGTH = 81598;
+const EXPECTED_JSON_SHA256 = '5802d6220ba130451bb9e518a208e9128f92358094f0e24744d34b5e82e1a43d';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

@@ -4,7 +4,7 @@ import { createWorldStore } from '../../core/store';
 import { entityBox } from './buildTools';
 import { mediaScreen } from './placeTools';
 import { executeTool, type RunCounters, type ToolContext } from './tools';
-import { diffEntities, type ChangeSet } from './placeTools';
+import { diffEntities, parseSince, type ChangeSet } from './placeTools';
 
 function setup() {
   const bus = new EventBus();
@@ -199,5 +199,44 @@ describe('what_changed', () => {
     const r = await t.run('what_changed', {});
     expect(r.content).toContain('Gruppe „Mauer“');
     expect((await t.run('what_changed', {})).ok).toBe(true);
+  });
+});
+
+describe('Urheber (meta.by) und what_changed nach Autor', () => {
+  it('stempelt neue und geänderte Objekte mit Urheber und Zeit', async () => {
+    const t = setup();
+    await t.run('add_wall', { from: [0, 0], to: [4, 0], height: 2, name: 'Mauer' });
+    const wall = t.store.getState().order.map(t.get).find((e) => e?.groupName === 'Mauer' || e?.name === 'Mauer')!;
+    expect(wall.meta?.by).toBe('ki-app');
+    expect(typeof wall.meta?.at).toBe('number');
+    t.ctx.author = 'mcp:ab12';
+    const r = await t.run('add_entity', { ref: 'EntitySpec.box', name: 'Kiste', position: [8, 0, 8] });
+    const box = t.get(idOf(r.content))!;
+    expect(box.meta?.by).toBe('mcp:ab12');
+    // Nur Stempel: what_changed meldet ihn nicht als geändertes Feld.
+    expect(diffEntities({ ...box, meta: undefined }, box)).toEqual([]);
+    const all = await t.run('what_changed', {});
+    expect(all.content).toContain('von ki-app');
+    expect(all.content).toContain('von mcp:ab12');
+  });
+
+  it('filtert nach author und since über die ganze Welt', async () => {
+    const t = setup();
+    t.ctx.author = 'mcp:ab12';
+    await t.run('add_entity', { ref: 'EntitySpec.box', name: 'Fremd', position: [8, 0, 8] });
+    t.ctx.author = 'ki-app';
+    await t.run('add_entity', { ref: 'EntitySpec.box', name: 'Eigen', position: [-8, 0, -8] });
+    const r = await t.run('what_changed', { author: 'MCP' });
+    expect(r.content).toContain('Fremd');
+    expect(r.content).not.toContain('Eigen');
+    expect((await t.run('what_changed', { since: 5 })).content).toContain('Eigen');
+    expect((await t.run('what_changed', { since: Date.now() + 60_000 })).content).toContain('Keine gestempelten');
+    expect((await t.run('what_changed', { since: -1 })).ok).toBe(false);
+  });
+
+  it('parseSince: Minuten, Zeitstempel und ISO-Text', () => {
+    expect(parseSince(10, 1_000_000_000)).toBe(1_000_000_000 - 600_000);
+    expect(parseSince(1_700_000_000_000)).toBe(1_700_000_000_000);
+    expect(parseSince('2026-01-01T00:00:00Z')).toBe(Date.parse('2026-01-01T00:00:00Z'));
   });
 });

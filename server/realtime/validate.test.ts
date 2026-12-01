@@ -29,6 +29,13 @@ describe('Insel-ID und Name', () => {
 
 describe('validateEntity', () => {
   it('akzeptiert gültige Entities', () => expect(validateEntity(entity()).ok).toBe(true));
+  it('prüft den Urheber-Stempel meta', () => {
+    expect(validateEntity(entity({ meta: { by: 'mcp:ab12', at: 1_700_000_000_000 } })).ok).toBe(true);
+    expect(validateEntity(entity({ meta: { by: 'x'.repeat(65) } })).ok).toBe(false);
+    expect(validateEntity(entity({ meta: { at: -1 } })).ok).toBe(false);
+    expect(validateEntity(entity({ meta: { by: 'a', extra: 1 } })).ok).toBe(false);
+    expect(validateEntity(entity({ meta: 'ki' })).ok).toBe(false);
+  });
   it('lehnt Formfehler ab', () => {
     expect(validateEntity(entity({ id: '' })).ok).toBe(false);
     expect(validateEntity(entity({ id: 'x'.repeat(81) })).ok).toBe(false);

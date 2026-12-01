@@ -266,7 +266,7 @@ export function diffEntities(before: EntitySpec, after: EntitySpec): string[] {
   const fields: string[] = [];
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof EntitySpec>;
   for (const k of keys) {
-    if (k === 'id' || k === 'groupName') continue;
+    if (k === 'id' || k === 'groupName' || k === 'meta') continue;
     if (before[k] === after[k]) continue;
     if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) fields.push(FIELD_LABELS[k as string] ?? String(k));
   }
@@ -477,7 +477,10 @@ export const placeHandlers: Record<string, Handler> = registerHandlers({
     return ok(wrapData(`Freie Plätze für ${round(w)} × ${round(d)} m (mit ${round(clearance)} m Abstand, ${round(height)} m Höhe frei):\n${lines.join('\n')}`), `${found.length} freie${found.length === 1 ? 'r Platz' : ' Plätze'} gefunden`, false);
   },
 
-  what_changed(_input, ctx) {
+  what_changed(input, ctx) {
+    const author = input.author === undefined ? undefined : str(input.author, 'author', 64).trim().toLowerCase() || undefined;
+    const since = input.since === undefined ? undefined : parseSince(input.since);
+    if (author !== undefined || since !== undefined) return changedByAuthor(ctx, author, since);
     const cs = ctx.changedSince?.();
     if (!cs) fail('Der Änderungsverlauf ist hier nicht verfügbar.');
     const { entities } = ctx.store.getState();
@@ -490,20 +493,21 @@ export const placeHandlers: Record<string, Handler> = registerHandlers({
       if (e.group) groups.set(e.group, [...(groups.get(e.group) ?? []), e]);
       else loose.push(e);
     }
-    for (const [g, list] of groups) lines.push(`Neu: Gruppe „${list[0].groupName ?? ''}“ (${g}), ${list.length} Teile, ${boxText(unionBox(list.map((m) => entityBox(m).box)))}`);
-    for (const e of loose.slice(0, 15)) lines.push(`Neu: ${e.name || e.ref} (${e.id}), ${boxText(entityBox(e).box)}`);
+    for (const [g, list] of groups) lines.push(`Neu: Gruppe „${list[0].groupName ?? ''}“ (${g}), ${list.length} Teile, ${boxText(unionBox(list.map((m) => entityBox(m).box)))}${byText(list)}`);
+    for (const e of loose.slice(0, 15)) lines.push(`Neu: ${e.name || e.ref} (${e.id}), ${boxText(entityBox(e).box)}${byText([e])}`);
     if (loose.length > 15) lines.push(`… und ${loose.length - 15} weitere neue Einzelobjekte`);
-    const modGroups = new Map<string, { label: string; ids: number; fields: Set<string> }>();
+    const modGroups = new Map<string, { label: string; ids: number; fields: Set<string>; members: EntitySpec[] }>();
     for (const m of cs!.modified) {
       const e = entities[m.id];
       if (!e) continue;
       const key = e.group ?? e.id;
-      const cur = modGroups.get(key) ?? { label: e.group ? `Gruppe „${e.groupName ?? ''}“ (${e.group})` : `${e.name || e.ref} (${e.id})`, ids: 0, fields: new Set<string>() };
+      const cur = modGroups.get(key) ?? { label: e.group ? `Gruppe „${e.groupName ?? ''}“ (${e.group})` : `${e.name || e.ref} (${e.id})`, ids: 0, fields: new Set<string>(), members: [] };
       cur.ids += 1;
+      cur.members.push(e);
       for (const f of m.fields) cur.fields.add(f);
       modGroups.set(key, cur);
     }
-    for (const g of [...modGroups.values()].slice(0, 20)) lines.push(`Geändert: ${g.label}${g.ids > 1 ? ` (${g.ids} Teile)` : ''}: ${[...g.fields].join(', ')}`);
+    for (const g of [...modGroups.values()].slice(0, 20)) lines.push(`Geändert: ${g.label}${g.ids > 1 ? ` (${g.ids} Teile)` : ''}: ${[...g.fields].join(', ')}${byText(g.members)}`);
     if (modGroups.size > 20) lines.push(`… und ${modGroups.size - 20} weitere geänderte Einträge`);
     if (cs!.removed.length > 0) {
       const names = new Map<string, number>();
@@ -513,6 +517,58 @@ export const placeHandlers: Record<string, Handler> = registerHandlers({
     return ok(wrapData(lines.length > 0 ? lines.join('\n') : 'Seit Beginn dieses Auftrags hat sich nichts geändert.'), lines.length > 0 ? 'Änderungen zusammengefasst' : 'Nichts geändert', false);
   },
 });
+
+/** Höchstens so viele Minuten zurück gilt `since` als relative Angabe (ein Jahr); größere Zahlen sind Zeitstempel in ms. */
+export const SINCE_MAX_MINUTES = 525_600;
+
+/** `since`: Minuten zurück (≤ SINCE_MAX_MINUTES), Zeitstempel in ms oder ISO-Text; liefert ms seit 1970. */
+export function parseSince(value: unknown, now = Date.now()): number {
+  if (typeof value === 'string') {
+    const t = Date.parse(value);
+    if (!Number.isFinite(t)) fail('since muss Minuten zurück, ein Zeitstempel in ms oder ein Datum (ISO) sein.');
+    return t;
+  }
+  const n = num(value, 'since', 0, Number.MAX_SAFE_INTEGER);
+  return n <= SINCE_MAX_MINUTES ? now - n * 60_000 : n;
+}
+
+/** „, von ki-app“ – Urheber einer Liste von Objekten (bis drei verschiedene), leer ohne Stempel. */
+function byText(list: EntitySpec[]): string {
+  const set = new Set<string>();
+  for (const e of list) if (e.meta?.by) set.add(e.meta.by);
+  if (set.size === 0) return '';
+  const all = [...set];
+  return `, von ${all.slice(0, 3).join(', ')}${all.length > 3 ? ` (+${all.length - 3})` : ''}`;
+}
+
+const clock = (t: number) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+/** Durchsucht die ganze Welt nach gestempelten Objekten (Urheber und/oder Zeit), gruppiert nach Gruppe. */
+function changedByAuthor(ctx: ToolContext, author: string | undefined, since: number | undefined) {
+  const { entities, order } = ctx.store.getState();
+  const hits: EntitySpec[] = [];
+  for (const id of order) {
+    const e = entities[id];
+    const m = e?.meta;
+    if (!e || !m) continue;
+    if (author && !(m.by ?? '').toLowerCase().includes(author)) continue;
+    if (since !== undefined && (m.at === undefined || m.at < since)) continue;
+    hits.push(e);
+  }
+  const filter = [author ? `Urheber „${author}“` : '', since !== undefined ? `seit ${clock(since)} Uhr` : ''].filter(Boolean).join(', ');
+  if (hits.length === 0) return ok(wrapData(`Keine gestempelten Änderungen (${filter}).`), 'Nichts gefunden', false);
+  const groups = new Map<string, EntitySpec[]>();
+  for (const e of hits) groups.set(e.group ?? e.id, [...(groups.get(e.group ?? e.id) ?? []), e]);
+  const rows = [...groups.values()].sort((a, b) => Math.max(...b.map((e) => e.meta?.at ?? 0)) - Math.max(...a.map((e) => e.meta?.at ?? 0)));
+  const lines = rows.slice(0, 30).map((list) => {
+    const e = list[0];
+    const label = e.group ? `Gruppe „${e.groupName ?? ''}“ (${e.group}), ${list.length} Teile` : `${e.name || e.ref} (${e.id})`;
+    const last = Math.max(...list.map((m) => m.meta?.at ?? 0));
+    return `${label}, ${boxText(unionBox(list.map((m) => entityBox(m).box)))}${byText(list)}${last > 0 ? `, zuletzt ${clock(last)} Uhr` : ''}`;
+  });
+  if (rows.length > 30) lines.push(`… und ${rows.length - 30} weitere Einträge`);
+  return ok(wrapData(`Angelegt oder geändert (${filter}), ${hits.length} Objekte, neueste zuerst:\n${lines.join('\n')}`), `${hits.length} gestempelte Objekte gefunden`, false);
+}
 
 export function isPlaceTool(name: string): boolean {
   return name in placeHandlers;

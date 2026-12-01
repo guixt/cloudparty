@@ -8,6 +8,7 @@ import type { WorldStore } from '../../core/store';
 import {
   LOOK_IDS,
   WEATHER_KINDS,
+  ENTITY_META_MAX_LENGTH,
   type EntitySpec,
   type LookId,
   type MediaKind,
@@ -66,6 +67,8 @@ export interface ToolContext {
   createdSince?(): string[];
   /** Neu, entfernt und geändert seit Start des Auftrags (für what_changed). */
   changedSince?(): import('./placeTools').ChangeSet;
+  /** Urheber für `meta.by` an angelegten oder geänderten Objekten (Standard 'ki-app'; MCP-Brücke 'mcp:<Sitzung>'). */
+  author?: string;
 }
 /** Zähler pro Auftrag. */
 export interface RunCounters {
@@ -396,6 +399,26 @@ registerHandlers({
 });
 
 /** Führt ein Werkzeug aus. Wirft nie; Fehler kommen als `ok: false` zurück. */
+/** Standard-Urheber des In-App-Assistenten. */
+export const APP_AUTHOR = 'ki-app';
+
+/**
+ * Stempelt `meta` (Urheber und Zeit) an alle Objekte, die das Werkzeug neu angelegt oder verändert hat
+ * (erkannt an einem neuen Objekt im Store). Läuft innerhalb derselben Undo-Gruppe wie das Werkzeug.
+ */
+export function stampAuthor(ctx: ToolContext, before: Record<string, EntitySpec>, now = Date.now()): number {
+  const by = (ctx.author ?? APP_AUTHOR).slice(0, ENTITY_META_MAX_LENGTH);
+  const state = ctx.store.getState();
+  let n = 0;
+  for (const id of state.order) {
+    const e = state.entities[id];
+    if (!e || before[id] === e) continue;
+    state.updateEntity(id, { meta: { ...e.meta, by, at: now } }, opts);
+    n += 1;
+  }
+  return n;
+}
+
 export async function executeTool(name: string, rawInput: unknown, ctx: ToolContext, counters: RunCounters): Promise<ToolOutcome> {
   const def = getToolDefinition(name);
   const handler = def ? getHandler(name) : undefined;
@@ -424,6 +447,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     const beforeTransforms = before ? new Map(before.order.map((id) => [id, before.entities[id]?.transform])) : null;
     const beforeStates = before ? new Map(before.order.map((id) => [id, before.entities[id]?.state])) : null;
     const outcome = await handler(input, ctx, counters);
+    if (outcome.ok && outcome.mutated && before) stampAuthor(ctx, before.entities);
     if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || quiet) return outcome;
     // Nach dem Bauen: neue, verschobene oder umgeformte Objekte auf Überschneidungen, Spalten und Lage unter dem Boden prüfen.
     const after = ctx.store.getState();

@@ -113,7 +113,18 @@ export interface EntitySpec {
   groupName?: string;
   /** Logik-Graph (siehe shared/graph.ts); hat Vorrang vor `script`, wenn aktiviert und fehlerfrei. */
   graph?: GraphSpec;
+  /** Urheber der letzten Änderung (KI-Werkzeuge stempeln es); reist mit Export und Mehrspieler. */
+  meta?: EntityMeta;
 }
+
+/** Wer ein Objekt zuletzt angelegt oder geändert hat: z. B. 'ki-app' oder 'mcp:3f9a'; `at` in ms seit 1970. */
+export interface EntityMeta {
+  by?: string;
+  session?: string;
+  at?: number;
+}
+/** Höchstlänge von `meta.by` und `meta.session`. */
+export const ENTITY_META_MAX_LENGTH = 64;
 
 export type SkyPreset = 'clear' | 'dusk' | 'night' | 'custom';
 export type SeaMode = 'clouds' | 'water';
