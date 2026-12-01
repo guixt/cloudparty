@@ -2,6 +2,7 @@
 import type { AiToolDefinition } from './types';
 import { vec3 } from './schemaParts';
 import { FREEFORM_LIMITS } from '../freeform/types';
+import { FREEFORM_MIN_WALL_HEIGHT } from '../freeform/sanitize';
 
 const material = {
   type: 'object',
@@ -25,11 +26,17 @@ const cutSchema = {
   required: ['shape', 'pos', 'size'],
 };
 const xz = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+/** Schnitte direkt beim Anlegen (gleiches Format wie update_freeform). */
+const newCutsProps = {
+  cuts: { type: 'array', maxItems: FREEFORM_LIMITS.maxCuts, items: cutSchema, description: 'Löcher (Subtraktion), pos relativ zu position; Format wie bei update_freeform' },
+  cuts_in_world: { type: 'boolean', description: 'true = pos der cuts in Weltkoordinaten' },
+};
+const wallHeight = { type: 'number', minimum: FREEFORM_MIN_WALL_HEIGHT, maximum: 60 };
 
 export const freeformToolDefs: AiToolDefinition[] = [
   {
     name: 'add_curved_wall',
-    description: `Gekrümmte Wand/Platte entlang eines Pfades als EIN Objekt. \`path\` = Punkte {p:[x,z], bulge?}: bulge = Pfeilhöhe des Bogens zum NÄCHSTEN Punkt in m (positiv = links, 0 = gerade). Bogenwand (0,0) nach (6,0), 1,5 m Pfeilhöhe: path [{p:[0,0],bulge:1.5},{p:[6,0]}]. \`height\`, \`height_end\` (Höhenverlauf), \`thickness\` (Standard 0,3), \`y0\` = Unterkante, \`closed\` schließt den Pfad. \`openings\` wie bei add_wall ({at = Abstand vom Pfadanfang in m, width, height, sill}), als Öffnungen gespeichert. Höchstens ${FREEFORM_LIMITS.maxPoints} Punkte, ${FREEFORM_LIMITS.maxCuts} Öffnungen.`,
+    description: `Gekrümmte Wand/Platte entlang eines Pfades als EIN Objekt. \`path\` = Punkte {p:[x,z], bulge?} (einfache Paare [x,z] gehen auch): bulge = Pfeilhöhe des Bogens zum NÄCHSTEN Punkt in m (positiv = links, 0 = gerade). Bogenwand (0,0) nach (6,0), 1,5 m Pfeilhöhe: path [{p:[0,0],bulge:1.5},{p:[6,0]}]. \`height\`, \`height_end\` (Höhenverlauf), \`thickness\` (Standard 0,3), \`y0\` = Unterkante, \`closed\` schließt den Pfad, \`smooth: true\` legt eine glatte Kurve (Catmull-Rom) durch die Punkte (bulge entfällt). Ab ${FREEFORM_MIN_WALL_HEIGHT} m Höhe, also auch flache Wege/Beläge. \`openings\` wie bei add_wall ({at = Abstand vom Pfadanfang in m, width, height, sill}), als Öffnungen gespeichert. Höchstens ${FREEFORM_LIMITS.maxPoints} Punkte, ${FREEFORM_LIMITS.maxCuts} Öffnungen.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -39,11 +46,12 @@ export const freeformToolDefs: AiToolDefinition[] = [
           maxItems: FREEFORM_LIMITS.maxPoints,
           items: { type: 'object', properties: { p: xz, bulge: { type: 'number', description: 'Pfeilhöhe des Bogens zum nächsten Punkt in m, positiv = links' } }, required: ['p'] },
         },
-        height: { type: 'number', minimum: 0.2, maximum: 60 },
-        height_end: { type: 'number', minimum: 0.2, maximum: 60 },
+        height: wallHeight,
+        height_end: wallHeight,
         thickness: { type: 'number', minimum: 0.05, maximum: 5 },
         y0: { type: 'number' },
         closed: { type: 'boolean' },
+        smooth: { type: 'boolean', description: 'glatte Kurve durch alle Punkte statt Bögen/Geraden' },
         openings: {
           type: 'array',
           maxItems: FREEFORM_LIMITS.maxCuts,
@@ -71,6 +79,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         start_degrees: { type: 'number' },
         ellipse: { type: 'number', minimum: 0.1, maximum: 10 },
         position: vec3,
+        ...newCutsProps,
         name: { type: 'string', maxLength: 80 },
         material,
       },
@@ -80,7 +89,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
   },
   {
     name: 'add_surface',
-    description: `Geschwungene Fläche aus Kontrollpunkt-Gitter (Zeilen × Spalten, je [x,y,z] relativ zu \`position\`). Decke 6 × 6 m, Mitte höher: grid [[[0,3,0],[3,3.8,0],[6,3,0]],[[0,3.4,3],[3,4.4,3],[6,3.4,3]],[[0,3,6],[3,3.8,6],[6,3,6]]]. \`degree\` 1–3 (Standard 3), \`thickness\` (0 = einseitig). Höchstens ${FREEFORM_LIMITS.maxGrid} × ${FREEFORM_LIMITS.maxGrid} Punkte.`,
+    description: `Geschwungene Fläche aus Kontrollpunkt-Gitter (Zeilen × Spalten, je [x,y,z] relativ zu \`position\`). Decke 6 × 6 m, Mitte höher: grid [[[0,3,0],[3,3.8,0],[6,3,0]],[[0,3.4,3],[3,4.4,3],[6,3.4,3]],[[0,3,6],[3,3.8,6],[6,3,6]]]. \`degree\` 1–3 (Standard 3), \`thickness\` (0 = einseitig) wächst gegen die Vorderseiten-Normale, bei einer Platte/Decke also nach unten. Loch in Decke/Platte (z. B. Treppenöffnung): \`cuts\` mit box, z. B. [{"shape":"box","pos":[2,0,3],"size":[1.2,1,2.8]}] – EINE Fläche, nicht in Teilflächen zerlegen. Höchstens ${FREEFORM_LIMITS.maxGrid} × ${FREEFORM_LIMITS.maxGrid} Punkte.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -92,6 +101,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         knots_v: { type: 'array', items: { type: 'number' }, description: 'Knotenvektor v (Länge Zeilen + degree_v + 1)' },
         thickness: { type: 'number', minimum: 0, maximum: 5 },
         position: vec3,
+        ...newCutsProps,
         name: { type: 'string', maxLength: 80 },
         material,
       },
@@ -107,7 +117,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
       properties: {
         from: xz,
         to: xz,
-        height: { type: 'number', minimum: 0.2, maximum: 60 },
+        height: wallHeight,
         thickness: { type: 'number', minimum: 0.05, maximum: 5 },
         amplitude: { type: 'number', minimum: 0.01, maximum: 20 },
         wave_length: { type: 'number', minimum: 0.2, maximum: 100 },
@@ -121,7 +131,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
   },
   {
     name: 'add_nurbs_shape',
-    description: `Exakt runde Grundform als NURBS-Fläche (rationale Kreise, kein Vieleck): kugel, kuppel, zylinder, kegel, torus, kapsel. \`position\` = Mitte der Unterseite. \`radius\` (Torus: bis zur Rohrmitte), \`radius_z\` für ovale Formen, \`height\` (Zylinder/Kegel/Kapsel; Kugel/Kuppel: Höhe der Wölbung), \`tube_radius\` (Torus), \`top_radius\` (Kegelstumpf), \`thickness\` (Schale). Ovale Wanne: kuppel mit radius 1, radius_z 0.6, height 0.5, thickness 0.05, danach update_entity rotation 180° um x. Danach mit update_freeform (grid/weights) frei verformbar.`,
+    description: `Exakt runde Grundform als NURBS-Fläche (rationale Kreise, kein Vieleck): kugel, kuppel, zylinder, kegel, torus, kapsel. \`position\` = Mitte der Unterseite. \`radius\` (Torus: bis zur Rohrmitte), \`radius_z\` für ovale Formen, \`height\` (Zylinder/Kegel/Kapsel; Kugel/Kuppel: Höhe der Wölbung), \`tube_radius\` (Torus), \`top_radius\` (Kegelstumpf), \`thickness\` (Schale), \`cuts\` (Löcher wie bei update_freeform). Ovale Wanne: kuppel mit radius 1, radius_z 0.6, height 0.5, thickness 0.05, danach update_entity rotation 180° um x. Danach mit update_freeform (grid/weights) frei verformbar.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -133,6 +143,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         top_radius: { type: 'number', minimum: 0, maximum: 100 },
         thickness: { type: 'number', minimum: 0, maximum: 5 },
         position: vec3,
+        ...newCutsProps,
         name: { type: 'string', maxLength: 80 },
         material,
       },
@@ -149,7 +160,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
   {
     name: 'update_freeform',
     description:
-      'Ändert eine Freiform nachträglich (aus add_curved_wall/add_lathe/add_surface/add_wavy_wall). `id` = Objekt- oder Gruppen-id. `changes` = nur die Felder, die sich ändern. Schnitte (Türen, Fenster): `add_cuts` HÄNGT an die vorhandenen an (empfohlen), `changes.cuts` ERSETZT alle. Schnitt = {"shape":"box","pos":[x,y,z],"size":[Breite,Höhe,Tiefe],"rotY":0}; shape box|cylinder|sphere, pos = Mitte in m relativ zum Fußpunkt der Freiform (mit `cuts_in_world: true` in Weltkoordinaten), size in m (Zylinder: [Durchmesser, Höhe, Durchmesser]). Beispiele: add_cuts [{"shape":"box","pos":[1,1.5,0],"size":[1.2,1.2,1]}]; changes {"height":4}. Lage/Farbe/Name: update_entity.',
+      'Ändert eine Freiform nachträglich (aus add_curved_wall/add_lathe/add_surface/add_wavy_wall). `id` = Objekt- oder Gruppen-id. `changes` = nur die Felder, die sich ändern. Schnitte (Türen, Fenster, Loch in Decke/Platte, z. B. Treppenöffnung: cuts mit box): `add_cuts` HÄNGT an die vorhandenen an (empfohlen), `changes.cuts` ERSETZT alle. Schnitt = {"shape":"box","pos":[x,y,z],"size":[Breite,Höhe,Tiefe],"rotY":0}; shape box|cylinder|sphere, pos = Mitte in m relativ zum Fußpunkt der Freiform (mit `cuts_in_world: true` in Weltkoordinaten), size in m (Zylinder: [Durchmesser, Höhe, Durchmesser]). Flächen-\`thickness\` wächst gegen die Vorderseiten-Normale (bei Platten nach unten). Beispiele: add_cuts [{"shape":"box","pos":[1,1.5,0],"size":[1.2,1.2,1]}]; changes {"height":4}. Lage/Farbe/Name: update_entity.',
     input_schema: {
       type: 'object',
       properties: {

@@ -4,6 +4,7 @@
  */
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { FREEFORM_LIMITS, FREEFORM_REF, NURBS_SHAPES, freeformBounds, nurbsShape, sanitizeFreeformState, type NurbsShape, type PatchParams, type CutOp, type FreeformState, type PathPoint, type Vec2, type Vec3 as FVec3 } from '../../../shared/freeform';
+import { FREEFORM_MIN_WALL_HEIGHT } from '../../../shared/freeform/sanitize';
 import { newEntityId, type EntitySpec, type Vec3 } from '../../../shared/types';
 import { describeOpening, nameOpenings, openingsOfGroup, saveOpenings, type OpeningInfo } from './anchors';
 import { rotateVec } from './buildGeometry';
@@ -13,6 +14,8 @@ import { registerHandlers } from './registry';
 const round = (n: number) => Math.round(n * 100) / 100;
 const DEG = Math.PI / 180;
 const MAX_C = AI_LIMITS.maxCoordinate;
+/** Mindesthöhe von Bogen- und Wellenwänden (auch flache Wege und Beläge). */
+const MIN_WALL_HEIGHT = FREEFORM_MIN_WALL_HEIGHT;
 
 /** Prüft einen Freiform-State; Fehler der Geometrie werden zu verständlichen Werkzeugfehlern. */
 function checked(state: unknown): FreeformState {
@@ -115,15 +118,57 @@ function pointAt(segs: Seg[], t: number): { p: Vec2; u: Vec2 } {
   return { p: segs[0].a, u: [1, 0] };
 }
 
+const PATH_EXAMPLE = '[{"p":[0,0],"bulge":1.5},{"p":[6,0]}]';
+
+/** Pfad lesen: {p:[x,z], bulge?} oder einfache Paare [x, z] (werden umgewandelt). */
 function parsePath(raw: unknown, label: string): PathPoint[] {
-  if (!Array.isArray(raw) || raw.length < 2) return fail(`${label} braucht mindestens 2 Punkte ({p: [x, z], bulge?}).`);
+  if (!Array.isArray(raw) || raw.length < 2) return fail(`${label} braucht mindestens 2 Punkte, z. B. ${PATH_EXAMPLE} oder [[0,0],[6,0]].`);
   if (raw.length > FREEFORM_LIMITS.maxPoints) return fail(`${label}: höchstens ${FREEFORM_LIMITS.maxPoints} Punkte (angegeben: ${raw.length}).`);
   return raw.map((q, i) => {
-    const r = obj(q, `${label}[${i}]`);
-    const point: PathPoint = { p: xz(r.p, `${label}[${i}].p`) };
-    if (r.bulge !== undefined) point.bulge = num(r.bulge, `${label}[${i}].bulge`, -FREEFORM_LIMITS.maxSize, FREEFORM_LIMITS.maxSize);
+    if (Array.isArray(q)) return { p: xz(q, `${label}[${i}]`) };
+    if (!isObj(q) || q.p === undefined) return fail(`${label}[${i}] hat die falsche Form. Erwartet: {"p":[x,z],"bulge":0} oder [x,z], z. B. ${label} ${PATH_EXAMPLE}.`);
+    const point: PathPoint = { p: xz(q.p, `${label}[${i}].p`) };
+    if (q.bulge !== undefined) point.bulge = num(q.bulge, `${label}[${i}].bulge`, -FREEFORM_LIMITS.maxSize, FREEFORM_LIMITS.maxSize);
     return point;
   });
+}
+
+/** Catmull-Rom-Spline (uniform) durch die Punkte als dichte gerade Stücke; höchstens maxPoints Punkte, bulge entfällt. */
+export function smoothPath(path: PathPoint[], closed: boolean): PathPoint[] {
+  const n = path.length;
+  const segCount = closed ? n : n - 1;
+  const budget = FREEFORM_LIMITS.maxPoints - (closed ? 0 : 1);
+  const steps = Math.max(1, Math.min(16, Math.floor(budget / segCount)));
+  if (steps <= 1) return path.map((q) => ({ p: q.p }));
+  const at = (i: number): Vec2 => {
+    if (closed) return path[((i % n) + n) % n].p;
+    if (i < 0) return [2 * path[0].p[0] - path[1].p[0], 2 * path[0].p[1] - path[1].p[1]];
+    if (i >= n) return [2 * path[n - 1].p[0] - path[n - 2].p[0], 2 * path[n - 1].p[1] - path[n - 2].p[1]];
+    return path[i].p;
+  };
+  const out: PathPoint[] = [];
+  for (let i = 0; i < segCount; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const c = (a: number, b: number, d: number, e: number) => 0.5 * (2 * b + (-a + d) * t + (2 * a - 5 * b + 4 * d - e) * t2 + (-a + 3 * b - 3 * d + e) * t3);
+      out.push({ p: [Math.round(c(p0[0], p1[0], p2[0], p3[0]) * 1000) / 1000, Math.round(c(p0[1], p1[1], p2[1], p3[1]) * 1000) / 1000] });
+    }
+  }
+  if (!closed) out.push({ p: path[n - 1].p });
+  return out;
+}
+
+/** Schnitte für ein neues Objekt lesen (`cuts`; mit `cuts_in_world` relativ zu `pos`, das Objekt ist noch ungedreht). */
+function newCuts(input: Record<string, unknown>, pos: Vec3): unknown[] | undefined {
+  if (input.cuts === undefined) return undefined;
+  if (!Array.isArray(input.cuts)) return fail('cuts muss eine Liste von Schnitten sein, z. B. [{"shape":"box","pos":[2,0,3],"size":[1.2,1,2.8]}].');
+  if (input.cuts.length > FREEFORM_LIMITS.maxCuts) return fail(`cuts: höchstens ${FREEFORM_LIMITS.maxCuts} Schnitte (angegeben: ${input.cuts.length}).`);
+  if (input.cuts_in_world !== true) return input.cuts as unknown[];
+  const e = { transform: { pos, rot: [0, 0, 0, 1], scale: [1, 1, 1] } } as unknown as EntitySpec;
+  return (input.cuts as unknown[]).map((c) => cutToLocal(c, e));
 }
 
 // ---------------------------------------------------------------- Handler
@@ -142,14 +187,17 @@ function cutToLocal(cut: unknown, e: EntitySpec): unknown {
 
 export const freeformHandlers: Record<string, Handler> = registerHandlers({
   async add_curved_wall(input, ctx: ToolContext, counters: RunCounters) {
-    const path = parsePath(input.path, 'path');
-    const height = num(input.height, 'height', 0.2, AI_LIMITS.maxSize);
-    const heightEnd = input.height_end === undefined ? undefined : num(input.height_end, 'height_end', 0.2, AI_LIMITS.maxSize);
+    const rawPath = parsePath(input.path, 'path');
+    const height = num(input.height, 'height', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
+    const heightEnd = input.height_end === undefined ? undefined : num(input.height_end, 'height_end', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
     const thickness = input.thickness === undefined ? 0.3 : num(input.thickness, 'thickness', AI_LIMITS.minSize, 5);
     const y0 = input.y0 === undefined ? 0 : num(input.y0, 'y0', -MAX_C, MAX_C);
     if (input.closed !== undefined && typeof input.closed !== 'boolean') fail('closed muss true oder false sein.');
     const closed = input.closed === true;
-    if (closed && path.length < 3) fail('Ein geschlossener Pfad braucht mindestens 3 Punkte.');
+    if (closed && rawPath.length < 3) fail('Ein geschlossener Pfad braucht mindestens 3 Punkte.');
+    if (input.smooth !== undefined && typeof input.smooth !== 'boolean') fail('smooth muss true oder false sein.');
+    const smooth = input.smooth === true;
+    const path = smooth ? smoothPath(rawPath, closed) : rawPath;
     const rawOpenings = input.openings === undefined ? [] : input.openings;
     if (!Array.isArray(rawOpenings)) fail('openings muss eine Liste sein.');
     if ((rawOpenings as unknown[]).length > FREEFORM_LIMITS.maxCuts) fail(`Höchstens ${FREEFORM_LIMITS.maxCuts} Öffnungen pro Wand.`);
@@ -205,7 +253,7 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
       saveOpenings(ctx, group.id, full);
       openingText = ` Öffnungen gespeichert (für fit_to_opening/verify):\n${full.map((o, i) => describeOpening(o, i)).join('\n')}`;
     }
-    return ok(`Bogenwand angelegt: group="${group.id}", id="${entity.id}", Pfadlänge ${round(total)} m.${boundsText(state, entity.transform.pos)}${openingText}`, `${name} gebaut (${round(total)} m)`, true);
+    return ok(`Bogenwand angelegt: group="${group.id}", id="${entity.id}", Pfadlänge ${round(total)} m.${smooth ? ` Geglättet: ${path.length} Pfadpunkte.` : ''}${boundsText(state, entity.transform.pos)}${openingText}`, `${name} gebaut (${round(total)} m)`, true);
   },
 
   async add_lathe(input, ctx, counters) {
@@ -222,6 +270,8 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     if (input.sweep_degrees !== undefined) draft.sweepDeg = num(input.sweep_degrees, 'sweep_degrees', 1, 360);
     if (input.start_degrees !== undefined) draft.startDeg = num(input.start_degrees, 'start_degrees', -3600, 3600);
     if (input.ellipse !== undefined) draft.ellipse = num(input.ellipse, 'ellipse', 0.1, 10);
+    const latheCuts = newCuts(input, position);
+    if (latheCuts) draft.cuts = latheCuts;
     const state = checked(draft);
     await reserveEntities(ctx, counters, 1, 'dieser Drehkörper');
     const name = nameOf(input, 'Drehkörper');
@@ -256,6 +306,8 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     if (input.knots_u !== undefined) draft.knotsU = input.knots_u;
     if (input.knots_v !== undefined) draft.knotsV = input.knots_v;
     if (input.thickness !== undefined) draft.thickness = num(input.thickness, 'thickness', 0, 5);
+    const surfaceCuts = newCuts(input, position);
+    if (surfaceCuts) draft.cuts = surfaceCuts;
     const state = checked(draft);
     await reserveEntities(ctx, counters, 1, 'diese Fläche');
     const name = nameOf(input, 'Fläche');
@@ -270,7 +322,7 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     const to = xz(input.to, 'to');
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
     if (length < 0.5) fail('Anfang und Ende liegen zu nah beieinander (mindestens 0,5 m).');
-    const height = num(input.height, 'height', 0.2, AI_LIMITS.maxSize);
+    const height = num(input.height, 'height', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
     const thickness = input.thickness === undefined ? 0.2 : num(input.thickness, 'thickness', AI_LIMITS.minSize, 5);
     const amplitude = num(input.amplitude, 'amplitude', 0.01, 20);
     const waveLength = num(input.wave_length, 'wave_length', 0.2, 100);
@@ -305,8 +357,9 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
       topRadius: input.top_radius === undefined ? undefined : num(input.top_radius, 'top_radius', 0, AI_LIMITS.maxSize / 2),
       thickness: input.thickness === undefined ? 0 : num(input.thickness, 'thickness', 0, 5),
     });
-    const state = checked(params);
     const position = coord(input.position, 'position');
+    const shapeCuts = newCuts(input, position);
+    const state = checked(shapeCuts ? { ...params, cuts: shapeCuts } : params);
     await reserveEntities(ctx, counters, 1, 'diese Form');
     const label: Record<NurbsShape, string> = { kugel: 'Kugel', kuppel: 'Kuppel', zylinder: 'Zylinder', kegel: 'Kegel', torus: 'Torus', kapsel: 'Kapsel' };
     const name = nameOf(input, label[shape]);
@@ -356,8 +409,8 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
       if ((v as unknown[]).length > max) fail(`changes.${key}: höchstens ${max} Einträge (angegeben: ${(v as unknown[]).length}).`);
     }
     const ranges: Record<string, [number, number]> = {
-      height: [0.2, AI_LIMITS.maxSize],
-      heightEnd: [0.2, AI_LIMITS.maxSize],
+      height: [MIN_WALL_HEIGHT, AI_LIMITS.maxSize],
+      heightEnd: [MIN_WALL_HEIGHT, AI_LIMITS.maxSize],
       thickness: [0, 5],
       y0: [-MAX_C, MAX_C],
       sweepDeg: [1, 360],
