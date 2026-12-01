@@ -13,6 +13,9 @@ import {
 
 type Rec = Record<string, unknown>;
 
+/** Mindesthöhe einer Sweep-Wand in m (flache Wege und Beläge). */
+export const FREEFORM_MIN_WALL_HEIGHT = 0.02;
+
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Optionale Zahl: undefined/null → Standard; sonst endlich und geklemmt. */
@@ -70,8 +73,9 @@ function sanitizeSweep(r: Rec): SweepParams {
     if (!isRec(q)) throw new Error(`Freiform: path[${i}] muss ein Objekt { p: [x, z], bulge? } sein.`);
     return { p: vec2(q.p, `path[${i}].p`, -L.maxSize, L.maxSize), bulge: num(q.bulge, `path[${i}].bulge`, 0, -L.maxSize, L.maxSize) };
   });
-  const height = req(r.height, 'height', -Infinity, L.maxSize);
-  if (height <= 0) throw new Error('Freiform: height muss größer als 0 sein.');
+  const rawHeight = req(r.height, 'height', -Infinity, L.maxSize);
+  if (rawHeight <= 0) throw new Error('Freiform: height muss größer als 0 sein.');
+  const height = Math.max(FREEFORM_MIN_WALL_HEIGHT, rawHeight);
   const thickness = req(r.thickness, 'thickness', -Infinity, L.maxSize);
   if (thickness <= 0) throw new Error('Freiform: thickness (Dicke) muss größer als 0 sein.');
   const out: SweepParams = {
@@ -79,7 +83,7 @@ function sanitizeSweep(r: Rec): SweepParams {
     path,
     closedPath: closed,
     height,
-    heightEnd: num(r.heightEnd, 'heightEnd', height, 0, L.maxSize),
+    heightEnd: num(r.heightEnd, 'heightEnd', height, FREEFORM_MIN_WALL_HEIGHT, L.maxSize),
     thickness,
     y0: num(r.y0, 'y0', 0, -L.maxSize, L.maxSize),
     segments: Math.round(num(r.segments, 'segments', 12, 1, L.maxSegments)),

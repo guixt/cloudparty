@@ -248,3 +248,71 @@ describe('update_freeform: Schnitte verständlich', () => {
     void store;
   });
 });
+
+describe('Paket A2: Löcher, Mindesthöhe, Pfad-Formen', () => {
+  const PLATE = [[[0, 0, 0], [8, 0, 0]], [[0, 0, 6], [8, 0, 6]]];
+
+  it('add_surface nimmt cuts (Treppenloch in einer Platte)', async () => {
+    const { run, freeforms } = setup();
+    const r = await run('add_surface', { grid: PLATE, degree: 1, thickness: 0.25, position: [10, 3, 10], cuts: [{ shape: 'box', pos: [2, 0, 3], size: [1.2, 1, 2.8] }] });
+    expect(r.ok).toBe(true);
+    const cuts = (freeforms()[0].state as { cuts?: Array<{ pos: number[] }> }).cuts;
+    expect(cuts).toHaveLength(1);
+    expect(cuts?.[0].pos).toEqual([2, 0, 3]);
+  });
+
+  it('cuts_in_world rechnet relativ zur position', async () => {
+    const { run, freeforms } = setup();
+    await run('add_surface', { grid: PLATE, degree: 1, position: [10, 3, 10], cuts: [{ shape: 'box', pos: [12, 3, 13], size: [1, 1, 1] }], cuts_in_world: true });
+    expect((freeforms()[0].state as { cuts: Array<{ pos: number[] }> }).cuts[0].pos).toEqual([2, 0, 3]);
+  });
+
+  it('add_lathe und add_nurbs_shape nehmen cuts', async () => {
+    const { run, freeforms } = setup();
+    expect((await run('add_lathe', { profile: [[0, 0], [1, 0], [1, 1]], position: [0, 0, 0], cuts: [{ shape: 'cylinder', pos: [0, 0.5, 0], size: [0.3, 2, 0.3] }] })).ok).toBe(true);
+    expect((await run('add_nurbs_shape', { shape: 'kuppel', radius: 2, position: [5, 0, 0], cuts: [{ shape: 'box', pos: [2, 0.5, 0], size: [1, 1, 1] }] })).ok).toBe(true);
+    for (const e of freeforms()) expect((e.state as { cuts?: unknown[] }).cuts).toHaveLength(1);
+  });
+
+  it('zu viele cuts werden abgelehnt', async () => {
+    const { run } = setup();
+    const cut = { shape: 'box', pos: [0, 0, 0], size: [1, 1, 1] };
+    const r = await run('add_lathe', { profile: [[0, 0], [1, 0], [1, 1]], position: [0, 0, 0], cuts: Array(FREEFORM_LIMITS.maxCuts + 1).fill(cut) });
+    expect(r.ok).toBe(false);
+  });
+
+  it('flache Wege ab 0,02 m Höhe', async () => {
+    const { run, freeforms } = setup();
+    expect((await run('add_curved_wall', { path: ARC, height: 0.02, thickness: 1.5 })).ok).toBe(true);
+    expect((await run('add_wavy_wall', { from: [0, 5], to: [6, 5], height: 0.05, amplitude: 0.3, wave_length: 2 })).ok).toBe(true);
+    expect((freeforms()[0].state as { height: number }).height).toBe(0.02);
+    expect((await run('add_curved_wall', { path: ARC, height: 0.01 })).ok).toBe(false);
+  });
+
+  it('akzeptiert [[x,z]]-Paare und meldet falsche Formen mit Beispiel', async () => {
+    const { run, freeforms } = setup();
+    expect((await run('add_curved_wall', { path: [[0, 0], [6, 0]], height: 2 })).ok).toBe(true);
+    expect((freeforms()[0].state as { path: unknown[] }).path).toHaveLength(2);
+    const bad = await run('add_curved_wall', { path: [{ x: 0, z: 0 }, { x: 6, z: 0 }], height: 2 });
+    expect(bad.ok).toBe(false);
+    expect(bad.content).toContain('{"p":[x,z]');
+  });
+
+  it('smooth legt eine dichte glatte Kurve durch die Punkte', async () => {
+    const { run, freeforms } = setup();
+    const r = await run('add_curved_wall', { path: [[0, 0], [3, 2], [6, 0], [9, 2]], height: 1, smooth: true });
+    expect(r.ok).toBe(true);
+    const path = (freeforms()[0].state as { path: Array<{ p: number[] }> }).path;
+    expect(path.length).toBeGreaterThan(4);
+    expect(path.length).toBeLessThanOrEqual(FREEFORM_LIMITS.maxPoints);
+    // Kurve geht durch die Stützpunkte (lokal relativ zur Mitte [4.5, 1]).
+    expect(path.some((q) => Math.abs(q.p[0] + 1.5) < 1e-6 && Math.abs(q.p[1] - 1) < 1e-6)).toBe(true);
+  });
+
+  it('smooth bleibt bei vielen Punkten unter maxPoints', async () => {
+    const { run, freeforms } = setup();
+    const pts = Array.from({ length: 150 }, (_, i) => [i * 0.5, Math.sin(i / 5)]);
+    expect((await run('add_curved_wall', { path: pts, height: 1, smooth: true })).ok).toBe(true);
+    expect((freeforms()[0].state as { path: unknown[] }).path.length).toBeLessThanOrEqual(FREEFORM_LIMITS.maxPoints);
+  });
+});
