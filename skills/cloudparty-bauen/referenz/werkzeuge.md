@@ -198,3 +198,9 @@ Setzt ein Poly-Haven-Modell (asset_id aus polyhaven_search) als 3D-Modell in die
 
 ## polyhaven_texture (ändert die Welt)
 Belegt ein Objekt (oder alle Teile seiner Gruppe) mit der Farbtextur einer Poly-Haven-Textur (asset_id aus polyhaven_search mit type textures), z. B. Putz, Beton, Holz, Ziegel. `uv_scale` = Wiederholungen über das Objekt (Standard: aus Objektgröße und realer Kachelgröße geschätzt). Grundfarbe und Muster des Objekts werden entfernt. Zählt zum Limit der Bild-Downloads.
+
+## offset_path
+Parallelkurve(n) zu einem Pfad, nur Rechnung (ändert nichts). `path` (oder `path_name`), `offset` in m (positiv = links in Laufrichtung) oder eine Liste von bis zu 8 Werten. Bögen werden konzentrisch versetzt (Radius ± offset), Ecken mit Gehrung, sehr spitze Ecken abgeschnitten. Ergebnis: Punktlisten (2 Nachkommastellen) direkt für add_curved_wall oder array mit pattern path. So passen Weg, Hecke und Randstein zusammen.
+
+## add_path_band (ändert die Welt)
+Weg/Belag entlang einer Mittellinie als Gruppe: ebenes Band der Breite `width` (Höhe `height`, Standard 0,03 m) und optional Ränder beidseitig (`edges`: Randsteine, Hecken, Mäuerchen) parallel dazu. edges.offset = Abstand zwischen Belagrand und Rand (0 = bündig). Die Mittellinie wird unter `name` gespeichert; später `path_name` statt `path` in offset_path und add_path_band. Höchstens 200 Punkte.
