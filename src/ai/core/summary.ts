@@ -94,6 +94,7 @@ export function entitySummary(e: EntitySpec, includeGraph = false) {
   }
   if (e.particles?.enabled) out.partikel = e.particles.preset;
   if (e.state && Object.keys(e.state).length > 0) out.zustand = e.state;
+  if (e.meta?.by) out.von = e.meta.by;
   return out;
 }
 

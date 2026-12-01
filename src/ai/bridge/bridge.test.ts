@@ -28,13 +28,17 @@ describe('Brücken-Client', () => {
   it('verbindet nur mit Token, meldet Welt, führt Aufrufe aus und antwortet', async () => {
     const sockets: FakeSocket[] = [];
     const states: string[] = [];
+    const authors: Array<string | undefined> = [];
     const client = createBridgeClient({
       createSocket: (u) => {
         const s = new FakeSocket(u);
         sockets.push(s);
         return s;
       },
-      run: async (name): Promise<CallResult> => ({ ok: true, content: `ok ${name}`, summary: 'x', image: 'IMG' }),
+      run: async (name, _input, author): Promise<CallResult> => {
+        authors.push(author);
+        return { ok: true, content: `ok ${name}`, summary: 'x', image: 'IMG' };
+      },
       world: () => 'Haus',
       onStatus: (s) => states.push(s),
       retryMs: 5,
@@ -50,6 +54,7 @@ describe('Brücken-Client', () => {
     sockets[0].recv({ type: 'call', id: 7, name: 'get_world', input: {} });
     await new Promise((r) => setTimeout(r, 5));
     expect(sockets[0].sent[1]).toEqual({ type: 'result', id: 7, ok: true, content: 'ok get_world', summary: 'x', image: 'IMG' });
+    expect(authors[0]).toMatch(/^mcp:[0-9a-f]{4}$/);
     client.stop();
     expect(sockets[0].closed).toBe(true);
     expect(states.at(-1)).toBe('off');

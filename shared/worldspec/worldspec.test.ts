@@ -62,6 +62,15 @@ describe('gültige Welten', () => {
     if (result.ok) expect(result.world).toEqual(createDefaultWorld());
   });
 
+  it('behält den Urheber-Stempel meta und begrenzt ihn', () => {
+    const world = createDefaultWorld();
+    const e = { id: 'k1', ref: 'EntitySpec.box', transform: { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1] }, meta: { by: 'ki-app', at: 5 } };
+    const r = parseWorldSpec(JSON.stringify({ ...world, entities: [e] }));
+    expect(r.ok && r.world.entities[0].meta).toEqual({ by: 'ki-app', at: 5 });
+    const bad = parseWorldSpec(JSON.stringify({ ...world, entities: [{ ...e, meta: { by: 'x'.repeat(65) } }] }));
+    expect(bad.ok).toBe(false);
+  });
+
   it('parseWorldSpec liest JSON-Text (auch mit BOM)', () => {
     expect(parseWorldSpec(JSON.stringify(SPONTANE_GESPRAECHE)).ok).toBe(true);
     expect(parseWorldSpec(`﻿${JSON.stringify(SPONTANE_GESPRAECHE)}`).ok).toBe(true);

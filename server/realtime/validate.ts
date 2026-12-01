@@ -4,7 +4,7 @@
 import { DEFAULT_APPEARANCE, type AvatarAppearance, type AvatarMotion, type AvatarNetState, type EmoteState } from '../../shared/avatar';
 import { FREEFORM_REF, sanitizeFreeformState } from '../../shared/freeform';
 import { MAX_CHAT_LENGTH, type ClientMessage } from '../../shared/protocol';
-import type { EntitySpec, EnvironmentSpec } from '../../shared/types';
+import { ENTITY_META_MAX_LENGTH, type EntitySpec, type EnvironmentSpec } from '../../shared/types';
 
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -85,6 +85,15 @@ export function validateEntity(value: unknown): Validated<EntitySpec> {
   if (value.modelUrl !== undefined && typeof value.modelUrl !== 'string') return fail('Ungültige Modell-URL.');
   for (const key of ['group', 'groupName'] as const) {
     if (value[key] !== undefined && (typeof value[key] !== 'string' || (value[key] as string).length > 200)) return fail(`Ungültiges Feld „${key}".`);
+  }
+  if (value.meta !== undefined) {
+    const m = value.meta;
+    if (!isObj(m)) return fail('Ungültiges Feld „meta".');
+    for (const key of ['by', 'session'] as const) {
+      if (m[key] !== undefined && (typeof m[key] !== 'string' || (m[key] as string).length > ENTITY_META_MAX_LENGTH)) return fail('Ungültiges Feld „meta".');
+    }
+    if (m.at !== undefined && (typeof m.at !== 'number' || !Number.isFinite(m.at) || m.at < 0)) return fail('Ungültiges Feld „meta".');
+    if (Object.keys(m).some((k) => k !== 'by' && k !== 'session' && k !== 'at')) return fail('Ungültiges Feld „meta".');
   }
   if (isObj(value.graph) && (!Array.isArray(value.graph.nodes) || !Array.isArray(value.graph.edges) || value.graph.nodes.length > 300 || value.graph.edges.length > 600)) return fail('Ungültiger Logik-Graph.');
   if (value.ref === FREEFORM_REF) {

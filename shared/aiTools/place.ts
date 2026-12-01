@@ -112,8 +112,14 @@ export const placeToolDefs: AiToolDefinition[] = [
   },
   {
     name: 'what_changed',
-    description: 'Fasst zusammen, was sich seit Beginn dieses Auftrags geändert hat: neue Gruppen und Objekte (mit Maßen), geänderte Objekte (Position, Material, Name …) und entfernte. Nutze es am Ende zur Kontrolle statt get_world oder vieler get_bounds-Aufrufe.',
-    input_schema: { type: 'object', properties: {} },
+    description: 'Fasst zusammen, was sich seit Beginn dieses Auftrags geändert hat: neue Gruppen und Objekte (mit Maßen), geänderte Objekte (Position, Material, Name …) und entfernte, jeweils mit Urheber (von). Nutze es am Ende zur Kontrolle statt get_world oder vieler get_bounds-Aufrufe. Mit author oder since durchsucht es die ganze Welt nach gestempelten Änderungen (auch anderer Sitzungen); Entferntes ist dann nicht sichtbar.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        author: { type: 'string', maxLength: 64, description: 'Nur Änderungen dieses Urhebers (Teil genügt), z. B. "ki-app" oder "mcp:3f9a".' },
+        since: { type: 'number', minimum: 0, description: 'Nur Änderungen seit diesem Zeitpunkt: Minuten zurück (bis 525600) oder Zeitstempel in ms seit 1970.' },
+      },
+    },
     mutates: false,
   },
 ];

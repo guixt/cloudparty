@@ -22,7 +22,8 @@ export interface CallResult {
 
 export interface BridgeClientDeps {
   createSocket(url: string): SocketLike;
-  run(name: string, input: unknown): Promise<CallResult>;
+  /** `author` ist der Urheber der Verbindung ('mcp:<kurze Sitzungs-id>'), neu je Verbindung. */
+  run(name: string, input: unknown, author?: string): Promise<CallResult>;
   world(): string;
   /** Aktueller Notizen-Snapshot; fehlt er, werden keine Notizen gesendet. */
   notes?(): NotesSnapshot;
@@ -35,6 +36,11 @@ export interface BridgeClient {
   stop(): void;
   /** Schickt den Notizen-Snapshot, falls verbunden (sonst kein Effekt). */
   sendNotes(): void;
+}
+
+/** Kurze, zufällige Sitzungs-Kennung (4 Hex-Zeichen). */
+export function newSessionId(): string {
+  return Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
 }
 
 export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
@@ -61,6 +67,8 @@ export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
       return;
     }
     socket = s;
+    // Jede Verbindung ist eine MCP-Sitzung (ein Claude-Desktop-Prozess); kurze Kennung als Urheber.
+    const author = `mcp:${newSessionId()}`;
     const send = (m: AppToServer) => s.send(JSON.stringify(m));
     s.onmessage = (ev) => {
       let msg: ServerToApp;
@@ -76,7 +84,7 @@ export function createBridgeClient(deps: BridgeClientDeps): BridgeClient {
         if (deps.notes) send({ type: 'notes', snapshot: deps.notes() });
       } else if (msg.type === 'call') {
         void deps
-          .run(msg.name, msg.input)
+          .run(msg.name, msg.input, author)
           .catch((e: Error): CallResult => ({ ok: false, content: `Interner Fehler: ${e.message}`, summary: 'Fehler' }))
           .then((r) => send({ type: 'result', id: msg.id, ok: r.ok, content: r.content, summary: r.summary, ...(r.image ? { image: r.image } : {}) }));
       }

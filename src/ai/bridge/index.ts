@@ -29,7 +29,7 @@ export function createRunner(ctx: Pick<GameContext, 'store' | 'bus' | 'localAvat
   let counters: RunCounters = { toolCalls: 0, newEntities: 0, removals: 0 };
   let tracker = trackChanges(ctx.store);
   let last = 0;
-  return async function run(name: string, input: unknown, now = Date.now()): Promise<CallResult> {
+  return async function run(name: string, input: unknown, now = Date.now(), author = 'mcp'): Promise<CallResult> {
     if (name === GUIDE_TOOL) {
       return { ok: true, content: buildSystemPrompt(ctx.store.getState(), { maxOutputTokens: 8000 }) + GUIDE_NOTE, summary: 'Anleitung' };
     }
@@ -52,6 +52,7 @@ export function createRunner(ctx: Pick<GameContext, 'store' | 'bus' | 'localAvat
       changedSince: tracker.changedSince,
       ...(ctx.scene ? { captureView: (req) => captureView(ctx as GameContext, req) } : {}),
       fetchImage: (url) => fetchImageAsDataUrl(url),
+      author,
     };
     const mutates = getToolDefinition(name)?.mutates ?? false;
     if (mutates) ctx.bus.emit('history.group.begin', {});
@@ -88,7 +89,7 @@ const mod: GameModule = {
     const run = createRunner(ctx);
     const client = createBridgeClient({
       createSocket: (url) => new WebSocket(url) as unknown as ReturnType<Parameters<typeof createBridgeClient>[0]['createSocket']>,
-      run,
+      run: (name, input, author) => run(name, input, Date.now(), author),
       world: () => ctx.store.getState().world.metadata.name,
       notes: () => buildNotesSnapshot(ctx),
       onStatus: (state, detail) => bridgeStatus.setState({ state, ...(detail ? { detail } : {}) }),
