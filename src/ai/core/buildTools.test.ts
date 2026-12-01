@@ -87,6 +87,77 @@ describe('array', () => {
     expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'grid', rows: 50, cols: 50, spacing: [1, 1], origin: [0, 0, 0] })).ok).toBe(false);
     expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'line', count: 2, start: [0, 0, 0] })).ok).toBe(false);
   });
+
+  it('kopiert eine Gruppe mit 3 Teilen 4× als je eigene Gruppe', async () => {
+    const t = setup();
+    await t.run('add_wall', { from: [0, 0], to: [8, 0], height: 3, openings: [{ at: 3, width: 2, height: 2 }], material: { color: '#123456' }, name: 'Tor' });
+    const src = t.all().filter((e) => e.groupName === 'Tor');
+    expect(src).toHaveLength(3);
+    const r = await t.run('array', { source: src[0].group, pattern: 'line', count: 4, start: [0, 0, 20], step: [10, 0, 0] });
+    expect(r.ok).toBe(true);
+    const copies = t.all().filter((e) => e.groupName?.startsWith('Tor ') && e.group !== src[0].group);
+    expect(copies).toHaveLength(12);
+    expect(new Set(copies.map((c) => c.group)).size).toBe(4);
+    expect(copies.every((c) => c.material?.color === '#123456')).toBe(true);
+    // relative Lage bleibt: erste Kopie = Original um (-4, 0, 20) verschoben (Bezug Bodenmitte)
+    const first = copies.filter((c) => c.groupName === 'Tor 1');
+    for (const s of src) expect(first.some((c) => Math.abs(c.transform.pos[0] - (s.transform.pos[0] - 4)) < 1e-6 && Math.abs(c.transform.pos[2] - (s.transform.pos[2] + 20)) < 1e-6 && Math.abs(c.transform.pos[1] - s.transform.pos[1]) < 1e-6)).toBe(true);
+    expect(t.counters.newEntities).toBe(15);
+    // ref mit einer Objekt-id funktioniert ebenfalls; Zusatz-Eigenschaften werden abgelehnt
+    expect((await t.run('array', { ref: src[0].id, pattern: 'line', count: 2, start: [0, 0, 40], step: [10, 0, 0] })).ok).toBe(true);
+    expect((await t.run('array', { source: src[0].id, pattern: 'line', count: 2, start: [0, 0, 40], step: [1, 0, 0], material: { color: '#ffffff' } })).ok).toBe(false);
+    expect((await t.run('array', { source: src[0].group, pattern: 'line', count: 200, start: [0, 0, 40], step: [1, 0, 0] })).ok).toBe(false);
+  });
+
+  it('kopiert ein Einzelobjekt mit Freiform-Zustand in eine Sammelgruppe', async () => {
+    const t = setup();
+    await t.run('add_entity', { ref: 'EntitySpec.box', position: [0, 1, 0], name: 'Laterne', state: { text: 'x' } });
+    const lamp = t.all().find((e) => e.name === 'Laterne')!;
+    const r = await t.run('array', { source: lamp.id, pattern: 'line', count: 3, start: [0, 1, 5], step: [2, 0, 0] });
+    expect(r.ok).toBe(true);
+    const copies = t.all().filter((e) => e.name?.startsWith('Laterne '));
+    expect(copies).toHaveLength(3);
+    expect(new Set(copies.map((c) => c.group)).size).toBe(1);
+    expect(copies.every((c) => (c.state as Record<string, unknown> | undefined)?.text === 'x')).toBe(true);
+  });
+
+  it('verteilt entlang eines Pfades mit Bogen und dreht tangential', async () => {
+    const t = setup();
+    // Halbkreis von (0,0) nach (10,0), Pfeilhöhe 5 = Radius 5 um (5,0), nach links (+z bei Richtung +x)
+    const r = await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [{ p: [0, 0], bulge: 5 }, [10, 0]], count: 5, y: 0.5, name: 'Pfosten' });
+    expect(r.ok).toBe(true);
+    const parts = t.all().filter((e) => e.groupName === 'Pfosten');
+    expect(parts).toHaveLength(5);
+    for (const p of parts) expect(Math.abs(Math.hypot(p.transform.pos[0] - 5, p.transform.pos[2]) - 5)).toBeLessThan(0.05);
+    expect(parts.every((p) => p.transform.pos[1] === 0.5)).toBe(true);
+    // Mitte des Bogens liegt bei (5, 5), Tangente dort zeigt nach +x → keine Drehung; Anfang: Tangente +z → yaw -90°
+    const mid = parts[2];
+    expect(Math.abs(mid.transform.pos[0] - 5)).toBeLessThan(0.05);
+    expect(Math.abs(mid.transform.pos[2] - 5)).toBeLessThan(0.05);
+    const yawOf = (q: number[]) => (2 * Math.atan2(q[1], q[3]) * 180) / Math.PI;
+    expect(Math.abs(yawOf(mid.transform.rot))).toBeLessThan(5);
+    expect(Math.abs(yawOf(parts[0].transform.rot) + 90)).toBeLessThan(5);
+    // lokale X-Achse in Laufrichtung: rotiertes +X am Anfang ≈ (0, 0, 1)
+    const q = parts[0].transform.rot;
+    const xAxisZ = 2 * (q[0] * q[2] - q[3] * q[1]);
+    expect(xAxisZ).toBeGreaterThan(0.95);
+  });
+
+  it('Pfad mit spacing, align none, jitter reproduzierbar', async () => {
+    const t = setup();
+    await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [[0, 0], [10, 0], [10, 5]], spacing: 2.5, align: 'none', name: 'A' });
+    const a = t.all().filter((e) => e.groupName === 'A');
+    expect(a).toHaveLength(7);
+    expect(a.every((e) => e.transform.rot[1] === 0)).toBe(true);
+    await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [[0, 0], [10, 0]], count: 4, jitter: 0.3, seed: 7, name: 'B' });
+    await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [[0, 0], [10, 0]], count: 4, jitter: 0.3, seed: 7, name: 'C' });
+    const b = t.all().filter((e) => e.groupName === 'B').map((e) => e.transform.pos);
+    const c = t.all().filter((e) => e.groupName === 'C').map((e) => e.transform.pos);
+    expect(b).toEqual(c);
+    expect(b.some((p, i) => Math.abs(p[0] - (10 * i) / 3) > 1e-6)).toBe(true);
+    expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [[0, 0], [100, 0]], spacing: 0.1 })).ok).toBe(false);
+    expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [[0, 0]], count: 2 })).ok).toBe(false);
+  });
 });
 
 describe('clone_group', () => {
