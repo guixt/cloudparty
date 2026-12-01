@@ -1,7 +1,6 @@
 <!-- Automatisch erzeugt mit `npm run skill` – nicht von Hand ändern. -->
 # Playbook (mitgelieferte Tipps)
 
-# Playbook: mitgelieferte Tipps (nur lesbar)
 # Format je Eintrag: „## Titel“, „tags: a, b“, „kind: tip|fehler|rezept“, danach der Text.
 
 ## Blender-Achsen: Babylon zu Blender

@@ -3,7 +3,8 @@
  * Die Rechnung steckt in buildGeometry.ts; hier werden Eingaben geprüft und Objekte angelegt.
  */
 import { AI_LIMITS } from '../../../shared/aiTools';
-import { FREEFORM_REF } from '../../../shared/freeform';
+import { FREEFORM_LIMITS, FREEFORM_REF, type PathPoint } from '../../../shared/freeform';
+import { buildPolyline } from '../../../shared/freeform/path';
 import { BRICK_REF, brickSize, brickState } from '../../../shared/bricks';
 import { DEFAULT_ISLAND, newEntityId, type EntitySpec, type Quat, type Vec3 } from '../../../shared/types';
 import { createEntityFromPrefab, getPrefab } from '../../world/entities/prefabs';
@@ -21,6 +22,7 @@ import {
   unionBox,
   wallPieces,
   yawQuat,
+  type ArrayItem,
   type Box,
   type Mirror,
   type Opening,
@@ -34,6 +36,7 @@ import { registerHandlers } from './registry';
 const MAX_WALL_PIECES = 100;
 const MAX_ARRAY_ITEMS = AI_LIMITS.maxPerCall;
 const MAX_CLONES = 10;
+const DEG = Math.PI / 180;
 const round = (n: number) => Math.round(n * 100) / 100;
 const roundVec = (v: Vec3): Vec3 => [round(v[0]), round(v[1]), round(v[2])];
 
@@ -116,6 +119,110 @@ export function idsText(ids: string[]): string {
 function membersOf(ctx: ToolContext, e: EntitySpec): EntitySpec[] {
   const { entities, order } = ctx.store.getState();
   return e.group ? order.map((id) => entities[id]).filter((x): x is EntitySpec => !!x && x.group === e.group) : [e];
+}
+
+const COMMON_KEYS = ['material', 'physics', 'particles', 'state', 'scale', 'rotation_degrees'] as const;
+
+/** Pfadpunkte: [x, z] oder {p: [x, z], bulge}. */
+function pathPoints(v: unknown): PathPoint[] {
+  if (!Array.isArray(v) || v.length < 2) return fail('path muss mindestens 2 Punkte haben ([x, z] oder {p: [x, z], bulge}).');
+  if (v.length > FREEFORM_LIMITS.maxPoints) fail(`path hat höchstens ${FREEFORM_LIMITS.maxPoints} Punkte.`);
+  return v.map((q, i) => {
+    if (Array.isArray(q)) return { p: xz(q, `path[${i}]`) };
+    const o = obj(q, `path[${i}]`);
+    const bulge = o.bulge === undefined ? 0 : num(o.bulge, `path[${i}].bulge`, -AI_LIMITS.maxCoordinate, AI_LIMITS.maxCoordinate);
+    return { p: xz(o.p, `path[${i}].p`), bulge };
+  });
+}
+
+/** Kleiner reproduzierbarer Zufallsgenerator (mulberry32). */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Positionen entlang eines Grundriss-Pfades (mit Bögen): gleichmäßig nach `spacing` oder `count`; `align: 'tangent'` dreht die lokale X-Achse in Laufrichtung. */
+export function pathArrayItems(input: Record<string, unknown>): ArrayItem[] {
+  const poly = buildPolyline(pathPoints(input.path), { segments: 48 });
+  if (poly.total < 0.01) return fail('path ist zu kurz.');
+  const y = input.y === undefined ? 0 : num(input.y, 'y', -AI_LIMITS.maxCoordinate, AI_LIMITS.maxCoordinate);
+  const align = input.align === undefined ? 'tangent' : input.align === 'tangent' || input.align === 'none' ? input.align : (fail('align muss tangent oder none sein.') as never);
+  let dists: number[];
+  if (input.spacing !== undefined) {
+    if (input.count !== undefined) fail('Gib bei pattern path entweder spacing oder count an, nicht beides.');
+    const s = num(input.spacing, 'spacing', 0.05, AI_LIMITS.maxCoordinate);
+    const n = Math.floor(poly.total / s + 1e-6) + 1;
+    if (n > MAX_ARRAY_ITEMS) fail(`Zu viele Teile (${n} bei ${s} m Abstand auf ${round(poly.total)} m, höchstens ${MAX_ARRAY_ITEMS}).`);
+    dists = Array.from({ length: n }, (_, i) => i * s);
+  } else {
+    const n = Math.round(num(input.count, 'count', 2, MAX_ARRAY_ITEMS));
+    dists = Array.from({ length: n }, (_, i) => (poly.total * i) / (n - 1));
+  }
+  const jitter = input.jitter === undefined ? 0 : num(input.jitter, 'jitter', 0, 10);
+  const rand = seededRandom(input.seed === undefined ? 1 : Math.round(num(input.seed, 'seed', 0, 2 ** 31)));
+  const { pts, cum } = poly;
+  let seg = 0;
+  return dists.map((d) => {
+    while (seg < pts.length - 2 && cum[seg + 1] < d) seg++;
+    const a = pts[seg];
+    const b = pts[seg + 1];
+    const len = cum[seg + 1] - cum[seg] || 1;
+    const t = Math.min(1, Math.max(0, (d - cum[seg]) / len));
+    let x = a[0] + (b[0] - a[0]) * t;
+    let z = a[1] + (b[1] - a[1]) * t;
+    if (jitter > 0) {
+      x += (rand() * 2 - 1) * jitter;
+      z += (rand() * 2 - 1) * jitter;
+    }
+    // Drehung um yaw bringt +X auf (cos yaw, -sin yaw): so zeigt die lokale X-Achse in Laufrichtung
+    const yawDeg = align === 'tangent' ? Math.atan2(-(b[1] - a[1]), b[0] - a[0]) / DEG : 0;
+    return { pos: [x, y, z] as Vec3, yawDeg: Math.abs(yawDeg) < 1e-9 ? 0 : yawDeg };
+  });
+}
+
+/**
+ * Kopiert ein vorhandenes Objekt oder eine Gruppe an jede Position. Bezugspunkt: bei einem Einzelobjekt dessen Ursprung,
+ * bei einer Gruppe die Bodenmitte der Hülle. Einzelobjekte landen zusammen in einer Sammelgruppe, eine Gruppe wird je
+ * Position zu einer eigenen neuen Gruppe (relative Lage bleibt erhalten).
+ */
+function copyArray(ctx: ToolContext, counters: RunCounters, source: EntitySpec, members: EntitySpec[], items: ArrayItem[], rawName: unknown) {
+  const grouped = !!source.group;
+  const baseName = rawName === undefined ? (grouped ? source.groupName : source.name) ?? 'Objekt' : str(rawName, 'name', 80, true) || 'Objekt';
+  let anchor: Vec3;
+  if (grouped) {
+    const b = unionBox(members.map((m) => entityBox(m).box));
+    anchor = [(b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2];
+  } else anchor = [...source.transform.pos] as Vec3;
+  const shared = grouped ? undefined : newEntityId('grp');
+  const ids: string[] = [];
+  const groups: string[] = [];
+  const made: EntitySpec[] = [];
+  items.forEach((item, i) => {
+    const group = shared ?? newEntityId('grp');
+    if (!shared) groups.push(group);
+    const yaw = yawQuat(item.yawDeg);
+    for (const m of members) {
+      const r = rotateVec(yaw, [m.transform.pos[0] - anchor[0], m.transform.pos[1] - anchor[1], m.transform.pos[2] - anchor[2]]);
+      const copy: EntitySpec = JSON.parse(JSON.stringify(m));
+      copy.id = newEntityId();
+      copy.transform = { ...copy.transform, pos: [item.pos[0] + r[0], item.pos[1] + r[1], item.pos[2] + r[2]], rot: quatMul(yaw, m.transform.rot) };
+      copy.group = group;
+      copy.groupName = grouped ? `${baseName} ${i + 1}` : baseName;
+      if (!grouped) copy.name = `${baseName} ${i + 1}`;
+      ctx.store.getState().addEntity(copy, opts);
+      ids.push(copy.id);
+      made.push(copy);
+    }
+  });
+  counters.newEntities += ids.length;
+  const groupText = shared ? `group="${shared}"` : `${groups.length} Gruppen (je Kopie eine): ${groups.length <= 10 ? groups.join(', ') : `${groups[0]} … ${groups[groups.length - 1]}`}`;
+  return ok(`Angeordnet (Kopien von ${source.group ?? source.id}): ${groupText}, ${ids.length} Objekte${idsText(ids)}. ${boundsText(made)}`, `${items.length}× ${baseName} angeordnet`, true);
 }
 
 export const buildHandlers: Record<string, Handler> = registerHandlers({
@@ -205,10 +312,28 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
   },
 
   async array(input, ctx, counters) {
-    const ref = str(input.ref, 'ref', 100);
-    if (!isKnownRef(ref)) fail(`Unbekannter ref "${ref.slice(0, 60)}". Gültige refs: ${knownRefs().join(', ')}`);
+    // Vorlage: Bausteintyp (ref) oder vorhandenes Objekt bzw. Gruppe (source, oder ref mit einer id)
+    let ref: string | undefined;
+    let sourceEntity: EntitySpec | undefined;
+    if (input.source !== undefined) {
+      sourceEntity = getEntityOrGroup(ctx, input.source);
+    } else {
+      const r = str(input.ref, 'ref', 100);
+      if (isKnownRef(r)) ref = r;
+      else {
+        const st = ctx.store.getState();
+        const isId = !!st.entities[r] || st.order.some((id) => st.entities[id]?.group === r);
+        if (!isId) fail(`Unbekannter ref "${r.slice(0, 60)}". Gültige refs: ${knownRefs().join(', ')}; für ein vorhandenes Objekt oder eine Gruppe source = id.`);
+        sourceEntity = getEntityOrGroup(ctx, r);
+      }
+    }
+    const sourceMembers = sourceEntity ? membersOf(ctx, sourceEntity) : undefined;
+    if (sourceEntity) {
+      const extra = COMMON_KEYS.filter((k) => input[k] !== undefined);
+      if (extra.length) fail(`Mit einem vorhandenen Objekt als Vorlage werden alle Eigenschaften übernommen; ${extra.join(', ')} weglassen (danach z. B. mit set_material ändern).`);
+    }
     const pattern = input.pattern;
-    let items;
+    let items: ArrayItem[];
     if (pattern === 'circle') {
       const count = num(input.count, 'count', 2, MAX_ARRAY_ITEMS);
       items = arrayItems({
@@ -227,20 +352,26 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
       if (rows * cols > MAX_ARRAY_ITEMS) fail(`Raster zu groß (${rows * cols} Teile, höchstens ${MAX_ARRAY_ITEMS}).`);
       const sp = xz(input.spacing, 'spacing');
       items = arrayItems({ pattern: 'grid', rows, cols, spacing: sp, origin: coord(input.origin, 'origin') });
+    } else if (pattern === 'path') {
+      items = pathArrayItems(input);
     } else {
-      return fail('pattern muss circle, line oder grid sein.');
+      return fail('pattern muss circle, line, grid oder path sein.');
     }
-    if (items.length > MAX_ARRAY_ITEMS) fail(`Zu viele Teile (höchstens ${MAX_ARRAY_ITEMS}).`);
-    await reserveEntities(ctx, counters, items.length, 'diese Anordnung');
-    const label = input.name === undefined ? getPrefab(ref)?.label ?? 'Objekt' : str(input.name, 'name', 80, true) || 'Objekt';
+    if (items.length > MAX_ARRAY_ITEMS) fail(`Zu viele Teile (${items.length}, höchstens ${MAX_ARRAY_ITEMS}).`);
+    const perItem = sourceMembers ? sourceMembers.length : 1;
+    if (items.length * perItem > MAX_ARRAY_ITEMS) fail(`Zu viele Objekte (${items.length} × ${perItem} = ${items.length * perItem}, höchstens ${MAX_ARRAY_ITEMS} je Aufruf).`);
+    await reserveEntities(ctx, counters, items.length * perItem, 'diese Anordnung');
+    if (sourceEntity && sourceMembers) return copyArray(ctx, counters, sourceEntity, sourceMembers, items, input.name);
+    const r = ref as string;
+    const label = input.name === undefined ? getPrefab(r)?.label ?? 'Objekt' : str(input.name, 'name', 80, true) || 'Objekt';
     const group = { id: newEntityId('grp'), name: label };
     const ids: string[] = [];
     const made: EntitySpec[] = [];
     items.forEach((item, i) => {
-      const base = baseEntityFor(ref);
+      const base = baseEntityFor(r);
       base.transform.pos = item.pos;
       const common: Record<string, unknown> = {};
-      for (const key of ['material', 'physics', 'particles', 'state', 'scale', 'rotation_degrees'] as const) if (input[key] !== undefined) common[key] = input[key];
+      for (const key of COMMON_KEYS) if (input[key] !== undefined) common[key] = input[key];
       const entity = applyCommon(base, common, base);
       entity.transform.pos = item.pos;
       if (item.yawDeg !== 0) entity.transform.rot = quatMul(yawQuat(item.yawDeg), entity.transform.rot);
