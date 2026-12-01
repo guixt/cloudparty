@@ -60,4 +60,4 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 
 ## Claude-Skill
 
-- `skills/cloudparty-bauen/` ist ein Skill für Claude Desktop (Bauen über MCP). `SKILL.md` und `referenz/nurbs-und-blender.md` werden von Hand gepflegt; `referenz/regeln.md`, `werkzeuge.md`, `playbook.md` erzeugt `npm run skill` aus Prompt, `AI_TOOLS` und Playbook (packt auch `dist-skill/cloudparty-bauen.zip`). Nach Änderungen an Prompt, Werkzeugen oder Playbook `npm run skill` ausführen, sonst schlägt `src/ai/knowledge/skill.test.ts` fehl.
+- `skills/cloudparty-bauen/` ist ein Skill für Claude Desktop (Bauen über MCP). `SKILL.md` und `referenz/nurbs-und-blender.md` werden von Hand gepflegt; `referenz/regeln.md`, `werkzeuge.md`, `playbook.md` erzeugt `npm run skill` aus Prompt, `AI_TOOLS` und Playbook (packt `dist-skill/cloudparty-bauen.zip` als Skill und `dist-skill/cloudparty-bauen-plugin.zip` als Plugin, beide mit Stand = Version 1.0.<Commitzahl>, Datum, Commit). Nach Änderungen an Prompt, Werkzeugen oder Playbook `npm run skill` ausführen, sonst schlägt `src/ai/knowledge/skill.test.ts` fehl.
