@@ -65,9 +65,9 @@ export type AiToolName =
   | 'polyhaven_search'
   | 'polyhaven_place'
   | 'polyhaven_texture'
-  | 'batch';
+  | 'batch'
   | 'offset_path'
-  | 'add_path_band';
+  | 'add_path_band'
   | 'add_stair'
   | 'add_railing'
   | 'add_colonnade';

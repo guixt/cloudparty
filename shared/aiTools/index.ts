@@ -108,9 +108,7 @@ export const TOOL_ORDER: readonly AiToolName[] = [
 
 function assemble(): AiToolDefinition[] {
   const byName = new Map<string, AiToolDefinition>();
-  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs]) {
-  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...pathToolDefs]) {
-  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...generatorToolDefs]) {
+  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs, ...pathToolDefs, ...generatorToolDefs]) {
     if (byName.has(def.name)) throw new Error(`Doppeltes Werkzeug-Schema: ${def.name}`);
     byName.set(def.name, def);
   }

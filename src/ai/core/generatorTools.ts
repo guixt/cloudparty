@@ -272,7 +272,8 @@ registerHandlers({
   async add_railing(input, ctx, counters) {
     const closed = bool(input.closed, 'closed', false);
     const path = parsePath(input.path, closed);
-    const y = input.y === undefined ? 0 : num(input.y, 'y', -MAX_C, MAX_C);
+    const yIn = input.y ?? input.y0;
+    const y = yIn === undefined ? 0 : num(yIn, 'y', -MAX_C, MAX_C);
     const height = input.height === undefined ? 1 : num(input.height, 'height', 0.3, 3);
     const spacing = input.post_spacing === undefined ? 1.2 : num(input.post_spacing, 'post_spacing', 0.3, 10);
     const thick = input.post_thickness === undefined ? 0.06 : num(input.post_thickness, 'post_thickness', 0.02, 0.5);
@@ -307,7 +308,8 @@ registerHandlers({
   async add_colonnade(input, ctx, counters) {
     const closed = bool(input.closed, 'closed', false);
     const path = parsePath(input.path, closed);
-    const y = input.y === undefined ? 0 : num(input.y, 'y', -MAX_C, MAX_C);
+    const yIn = input.y ?? input.y0;
+    const y = yIn === undefined ? 0 : num(yIn, 'y', -MAX_C, MAX_C);
     const spacing = input.spacing === undefined ? 3 : num(input.spacing, 'spacing', 0.5, 50);
     const height = input.height === undefined ? 3 : num(input.height, 'height', 0.5, 30);
     const diameter = input.diameter === undefined ? 0.4 : num(input.diameter, 'diameter', 0.05, 5);

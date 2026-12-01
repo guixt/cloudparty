@@ -73,20 +73,14 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['polyhaven_place', true],
   ['polyhaven_texture', true],
   ['batch', true],
-];
-const EXPECTED_JSON_LENGTH = 82586;
-const EXPECTED_JSON_SHA256 = '8e66b849859ba19a08d0345069d22247d1261fe24d19a5b2c13029621323cfb2';
-const EXPECTED_JSON_LENGTH = 81598;
-const EXPECTED_JSON_SHA256 = '5802d6220ba130451bb9e518a208e9128f92358094f0e24744d34b5e82e1a43d';
   ['offset_path', false],
   ['add_path_band', true],
-const EXPECTED_JSON_LENGTH = 85500;
-const EXPECTED_JSON_SHA256 = 'd183d9a9349398442985e352bf7d286fcd08b4d38ae4011ff6ebe951effd3d30';
   ['add_stair', true],
   ['add_railing', true],
   ['add_colonnade', true],
-const EXPECTED_JSON_LENGTH = 90714;
-const EXPECTED_JSON_SHA256 = '12b28e90bdd4c914be112c0c1ce1ecc68d638918ad9781fb0a9cdc2e3eb1cfbd';
+];
+const EXPECTED_JSON_LENGTH = 97074;
+const EXPECTED_JSON_SHA256 = '77d8a94c268f7d67420f2268ed3cc232b622501f7bfb9462d58639364babee8c';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);
