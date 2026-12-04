@@ -1,0 +1,45 @@
+/** Export nach Blender: .glb (Option A + B) und Hilfsskript (Option C). */
+import { worldFileName } from '../persistence/io';
+import type { GameContext } from '../../core/context';
+import { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
+import { exportGlb, type ExportResult } from './gltf';
+
+export { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
+export { applyBlenderReturn, describeBlenderReport, diffBlenderReturn, parseBlenderReturn } from './blenderImport';
+export { exportGlb, selectExportEntities, entityExtras } from './gltf';
+export { exportMaterialPlan } from './materialPlan';
+
+function download(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export interface BlenderExportOptions {
+  ids?: readonly string[];
+  /** Zusätzlich das Blender-Skript (.py) herunterladen. */
+  withScript?: boolean;
+}
+
+/** Exportiert und löst die Downloads aus. */
+export async function exportForBlender(ctx: GameContext, options: BlenderExportOptions = {}): Promise<ExportResult> {
+  const result = await exportGlb(ctx, { ids: options.ids });
+  download(result.blob, result.fileName);
+  if (options.withScript) {
+    const world = ctx.store.getState().toWorldSpec();
+    const script = buildBlenderScript({ glbFile: result.fileName, world });
+    const base = result.fileName.replace(/\.glb$/, '');
+    download(new Blob([script], { type: 'text/x-python' }), base + '-blender.py');
+    const back = buildBlenderReturnScript({ jsonFile: base + '-rueckgabe.json' });
+    download(new Blob([back], { type: 'text/x-python' }), base + '-rueckgabe.py');
+  }
+  return result;
+}
+
+export { worldFileName };
