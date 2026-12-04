@@ -2,6 +2,7 @@
  * Steuerung der Shell: Sitzung, Insel-Wechsel, Adressleiste, Menüzustand.
  * Die React-Komponenten lesen `controller.ui` (zustand) und rufen die Methoden auf.
  */
+import { removeIslandMeta } from './islandMeta';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createDefaultWorld } from '../../../shared/defaultWorld';
 import type { IslandDetail } from '../../../shared/protocol';
@@ -42,6 +43,10 @@ export interface ShellController {
   publishCurrent(): Promise<void>;
   deleteCurrent(): Promise<void>;
   deleteLocal(id: string): Promise<void>;
+  /** Benennt eine lokal gespeicherte Insel um (bei der geöffneten Insel auch in der laufenden Welt). */
+  renameLocal(id: string, name: string): Promise<void>;
+  /** Aktuelle Ansicht als Daten-URL (PNG) oder null, wenn kein Canvas da ist. */
+  captureCurrentView(): string | null;
   updateBuilders(builders: string[]): Promise<void>;
   currentLink(): string;
   openMenu(tab?: MenuTab): void;
@@ -264,8 +269,35 @@ export function createController(ctx: GameContext): ShellController {
       }
     },
 
+    async renameLocal(id, raw) {
+      const name = raw.trim().slice(0, 80);
+      if (!name) return;
+      if (id === ui.getState().islandId) {
+        // Laufende Welt: Name im Store setzen, der Autosave schreibt ihn in die Speicherung.
+        ctx.store.getState().setMetadata({ name });
+        await ctx.persistence.save(id, ctx.store.getState().toWorldSpec());
+      } else {
+        const world = await ctx.persistence.load(id);
+        if (!world) return;
+        await ctx.persistence.save(id, { ...world, metadata: { ...world.metadata, name } });
+      }
+      ui.setState({ localRevision: ui.getState().localRevision + 1 });
+    },
+
+    captureCurrentView() {
+      const canvas = ctx.scene?.getEngine().getRenderingCanvas();
+      if (!canvas) return null;
+      try {
+        ctx.scene.render();
+        return canvas.toDataURL('image/png');
+      } catch {
+        return null;
+      }
+    },
+
     async deleteLocal(id) {
       await ctx.persistence.remove(id);
+      void removeIslandMeta(id).catch(() => undefined);
       ui.setState({ localRevision: ui.getState().localRevision + 1 });
       if (id === ui.getState().islandId && !ui.getState().detail) await controller.visit('willkommen');
     },
