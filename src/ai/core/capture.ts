@@ -169,12 +169,87 @@ function makeCamera(ctx: Pick<GameContext, 'scene'>, req: ViewRequest, view: Vie
   return camera;
 }
 
+/**
+ * Weg 1 (Standard): normales Bild über die Haupt-Leinwand. Die Aufnahmekamera wird für genau ein Bild aktive Kamera,
+ * die Szene wird regulär gezeichnet (wie bei Babylons CreateScreenshot), die Leinwand ausgelesen (preserveDrawingBuffer)
+ * und auf das Zielformat zugeschnitten. Danach ist sofort wieder die Spielkamera aktiv.
+ */
+async function canvasShot(ctx: Pick<GameContext, 'scene' | 'engine'>, camera: ArcRotateCamera, width: number, height: number): Promise<string | null> {
+  const canvas = ctx.engine.getRenderingCanvas();
+  if (!canvas || !canvas.width || !canvas.height) return null;
+  const scene = ctx.scene;
+  const previous = scene.activeCamera;
+  const prevCams = scene.activeCameras ? [...scene.activeCameras] : null;
+  const wasSkip = ctx.engine.skipFrameRender;
+  try {
+    ctx.engine.skipFrameRender = false;
+    if (prevCams && prevCams.length > 0) scene.activeCameras = [camera];
+    scene.activeCamera = camera;
+    // Erst warten, bis neue Objekte und Materialien fertig übersetzt sind (sonst fehlen frisch gebaute Teile im Bild,
+    // nur ihre Schatten wären zu sehen), höchstens READY_WAIT_MS. Dann einige Bilder zeichnen (Schatten, Spiegel) und das
+    // letzte auslesen.
+    scene.render();
+    await Promise.race([scene.whenReadyAsync(), new Promise((r) => setTimeout(r, READY_WAIT_MS))]).catch(() => undefined);
+    for (let i = 0; i < 3; i++) scene.render();
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const g = out.getContext('2d');
+    if (!g) return null;
+    const scale = Math.max(width / canvas.width, height / canvas.height);
+    const sw = width / scale;
+    const sh = height / scale;
+    g.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, width, height);
+    return out.toDataURL('image/jpeg', 0.72);
+  } catch {
+    return null;
+  } finally {
+    if (prevCams) scene.activeCameras = prevCams;
+    scene.activeCamera = previous;
+    ctx.engine.skipFrameRender = wasSkip;
+  }
+}
+
+/** So lange wartet eine Aufnahme höchstens darauf, dass neue Objekte und Materialien bereit sind. */
+export const READY_WAIT_MS = 2500;
+
+/** Mittlere Helligkeit (0–255) eines JPEG-Bildes, grob abgetastet; null, wenn nicht lesbar. */
+export async function meanBrightness(base64: string): Promise<number | null> {
+  try {
+    const img = await loadImage(base64);
+    const c = document.createElement('canvas');
+    c.width = 32;
+    c.height = 18;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.drawImage(img, 0, 0, 32, 18);
+    const d = g.getImageData(0, 0, 32, 18).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    return sum / (d.length / 4);
+  } catch {
+    return null;
+  }
+}
+/** Unter dieser mittleren Helligkeit gilt ein Bild als schwarz (fehlgeschlagene Aufnahme). */
+export const BLACK_THRESHOLD = 6;
+
+const b64 = (url: string | null): string | null => {
+  const m = url ? /^data:image\/jpeg;base64,(.+)$/.exec(url) : null;
+  return m ? m[1] : null;
+};
+
 async function renderView(ctx: Pick<GameContext, 'scene' | 'engine'>, req: ViewRequest, view: ViewName, width: number, height: number): Promise<string | null> {
   const camera = makeCamera(ctx, req, view);
   try {
-    const url = await shoot(ctx, camera, width, height);
-    const m = url ? /^data:image\/jpeg;base64,(.+)$/.exec(url) : null;
-    return m ? m[1] : null;
+    // Erst die Haupt-Leinwand (echtes Bild mit allen Effekten), bei schwarzem Ergebnis die Render-Textur als Ersatz.
+    const first = b64(await canvasShot(ctx, camera, width, height));
+    const firstOk = first ? ((await meanBrightness(first)) ?? 255) >= BLACK_THRESHOLD : false;
+    if (first && firstOk) return first;
+    const second = b64(await shoot(ctx, camera, width, height));
+    if (second && ((await meanBrightness(second)) ?? 255) >= BLACK_THRESHOLD) return second;
+    return null; // beide Wege schwarz oder leer: lieber ehrlich scheitern als ein schwarzes Bild liefern
+
   } catch {
     return null;
   } finally {
