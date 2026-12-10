@@ -108,6 +108,17 @@ def main():
     scene.unit_settings.system = 'METRIC'
     scene.unit_settings.scale_length = 1.0
 
+    # Beziehungslinien (gestrichelt vom Objekt zum Gruppen-Elternteil) ausblenden; sie sind nur Ansichtshilfe.
+    try:
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == 'VIEW_3D':
+                    for space in area.spaces:
+                        if space.type == 'VIEW_3D':
+                            space.overlay.show_relationship_lines = False
+    except Exception as error:  # noqa: BLE001
+        print("Beziehungslinien nicht ausgeblendet:", error)
+
     # Collections nach Gruppen (Eigenschaft cp_group_name aus dem Export)
     groups = {}
     for obj in imported:

@@ -51,6 +51,25 @@ export function selectExportEntities(all: readonly EntitySpec[], ids?: readonly 
   return { chosen, skipped };
 }
 
+interface Pose {
+  position: [number, number, number];
+  rotation: [number, number, number];
+  quaternion: [number, number, number, number] | null;
+  scaling: [number, number, number];
+}
+function poseOf(n: TransformNode): Pose {
+  const q = n.rotationQuaternion;
+  return { position: [n.position.x, n.position.y, n.position.z], rotation: [n.rotation.x, n.rotation.y, n.rotation.z], quaternion: q ? [q.x, q.y, q.z, q.w] : null, scaling: [n.scaling.x, n.scaling.y, n.scaling.z] };
+}
+function restorePose(n: TransformNode, p: Pose): void {
+  n.position.set(...p.position);
+  n.rotation.set(...p.rotation);
+  if (p.quaternion && n.rotationQuaternion) n.rotationQuaternion.set(...p.quaternion);
+  else if (!p.quaternion) n.rotationQuaternion = null;
+  n.scaling.set(...p.scaling);
+  n.computeWorldMatrix(true);
+}
+
 /** Zusatzdaten je Knoten (landen in Blender als benutzerdefinierte Eigenschaften). */
 export function entityExtras(e: EntitySpec): Record<string, unknown> {
   return {
@@ -166,7 +185,7 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
   };
 
   // Lesbare Namen und Gruppen als Eltern-Knoten, damit Blender „Bett“ statt „entity.e_mwmo…“ zeigt.
-  const renamed: Array<{ node: Node; name: string; parent: Node | null }> = [];
+  const renamed: Array<{ node: Node; name: string; parent: Node | null; pose?: Pose }> = [];
   const groupNodes: TransformNode[] = [];
   const groups = exportGroups(chosen);
   const groupNodeOf = new Map<string, TransformNode>();
@@ -176,13 +195,33 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
     groupNodes.push(gn);
     groupNodeOf.set(gid, gn);
   }
+  // Gruppen-Eltern in die Mitte ihrer Mitglieder setzen (Boden der Gruppe). Sonst lägen alle Eltern im Ursprung, und
+  // Blender zeichnet von jedem Objekt eine Beziehungslinie zum Weltmittelpunkt.
+  for (const [gid, g] of groups) {
+    const gn = groupNodeOf.get(gid)!;
+    const nodes = g.ids.map((id) => ctx.entityNodes.get(id)).filter((n): n is TransformNode => !!n);
+    if (nodes.length === 0) continue;
+    const c = [0, 0, 0];
+    let minY = Infinity;
+    for (const n of nodes) {
+      const p = n.getAbsolutePosition();
+      c[0] += p.x;
+      c[2] += p.z;
+      minY = Math.min(minY, p.y);
+    }
+    gn.position.set(c[0] / nodes.length, Number.isFinite(minY) ? minY : 0, c[2] / nodes.length);
+    gn.computeWorldMatrix(true);
+  }
   for (const e of chosen) {
     const node = ctx.entityNodes.get(e.id);
     if (!node) continue;
-    renamed.push({ node, name: node.name, parent: node.parent });
+    renamed.push({ node, name: node.name, parent: node.parent, pose: poseOf(node) });
     node.name = exportLabel(e);
     const gn = e.group ? groupNodeOf.get(e.group) : undefined;
-    if (gn) node.parent = gn;
+    if (gn) {
+      // setParent behält die Weltlage (lokale Werte werden zur Gruppenmitte umgerechnet); zurückgesetzt wird exakt über pose.
+      node.setParent(gn);
+    }
   }
 
   try {
@@ -205,6 +244,7 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
   } finally {
     for (const r of renamed) {
       r.node.parent = r.parent;
+      if (r.pose) restorePose(r.node as TransformNode, r.pose);
       r.node.name = r.name;
     }
     for (const gn of groupNodes) gn.dispose();
