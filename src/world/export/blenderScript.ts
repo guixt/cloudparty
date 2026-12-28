@@ -1,10 +1,12 @@
 /**
  * Blender-Skript (Option C): richtet nach dem Import der .glb Collections, Sonne, Himmel, Kamera und eine einfache Insel ein.
+ * Liegt das Export-Manifest daneben, kommen Punktlichter und Collections je Geschoss (mit den Gruppen darunter) dazu.
  * Das Skript wird als Text erzeugt (reine Funktion, testbar); ausgeführt wird es in Blenders Skript-Fenster (Alt+P).
  * Koordinaten: Der Babylon-Exporter spiegelt X (links- → rechtshändig, glTF = (−x, y, z)); der Blender-Import macht daraus (x, −z, y). Insgesamt Blender = (−x, −z, y).
  */
 import type { WorldSpec } from '../../../shared/types';
 import { SKY_PRESETS, customSkyLook, kelvinToRgb, parseLightDirection, sunVector, type Rgb } from '../../engine/environment/presets';
+import { MANIFEST_VERSION, manifestFileName } from './manifest';
 
 export { buildBlenderReturnScript, type BlenderReturnScriptInput } from './blenderReturnScript';
 
@@ -40,11 +42,13 @@ export function buildBlenderScript({ glbFile, world }: BlenderScriptInput): stri
 # Anleitung: In Blender "Scripting" öffnen, diese Datei laden und mit Alt+P ausführen.
 # Die .glb-Datei muss im selben Ordner liegen wie diese Datei (oder die .blend-Datei);
 # sonst GLB_PATH unten auf den vollständigen Pfad setzen.
-import bpy, os, math
+# Liegt auch die Manifest-Datei (…-manifest.json) dort, entstehen zusätzlich Punktlichter und eine Collection je Geschoss.
+import bpy, os, math, json
 from mathutils import Vector
 
 GLB_NAME = ${pyString(glbFile)}
 GLB_PATH = ""  # leer = neben dieser Datei / der .blend suchen
+MANIFEST_NAME = ${pyString(manifestFileName(glbFile))}
 SUN_DIRECTION = ${tuple(sunBlender)}   # Richtung zur Sonne (Blender-Koordinaten)
 SUN_COLOR = ${tuple(sunColor)}
 SUN_ENERGY = ${py(energy)}
@@ -53,10 +57,10 @@ SKY_HORIZON = ${tuple(sky.horizon)}
 ISLAND_RADIUS = ${py(radius)}
 ISLAND_DEPTH = ${py(depth)}
 
-def find_glb():
-    if GLB_PATH:
-        return GLB_PATH
+def find_file(name):
     folders = []
+    if GLB_PATH:
+        folders.append(os.path.dirname(os.path.abspath(GLB_PATH)))
     try:
         folders.append(os.path.dirname(os.path.abspath(__file__)))
     except NameError:
@@ -65,10 +69,56 @@ def find_glb():
         folders.append(os.path.dirname(bpy.data.filepath))
     folders.append(os.getcwd())
     for folder in folders:
-        candidate = os.path.join(folder, GLB_NAME)
+        candidate = os.path.join(folder, name)
         if os.path.exists(candidate):
             return candidate
-    return os.path.join(folders[0], GLB_NAME)
+    return os.path.join(folders[0], name)
+
+def load_manifest():
+    path = find_file(MANIFEST_NAME)
+    if not os.path.exists(path):
+        print("Cloudparty: kein Manifest gefunden (", path, "), Lichter und Geschosse entfallen.")
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        if data.get("cloudparty_manifest") != ${MANIFEST_VERSION}:
+            raise ValueError("unbekannte Version")
+        return data
+    except Exception as error:  # noqa: BLE001
+        print("Cloudparty: Manifest nicht lesbar:", error)
+        return None
+
+def collection_in(parent, name, key):
+    # Vorhandene Sammlung aus einem früheren Lauf wiederverwenden (Kennung cp_key), sonst anlegen
+    for coll in parent.children:
+        if coll.get("cp_key") == key:
+            return coll
+    coll = bpy.data.collections.new(str(name))
+    coll["cp_key"] = key
+    parent.children.link(coll)
+    return coll
+
+def move_to(obj, coll):
+    for old in list(obj.users_collection):
+        old.objects.unlink(obj)
+    coll.objects.link(obj)
+
+def add_point_light(item, coll):
+    # Lage, Farbe und Leistung sind im Manifest schon in Blender-Werte umgerechnet.
+    target = item["blender"]
+    name = item.get("name") or "Licht"
+    data = bpy.data.lights.new(name, 'POINT')
+    data.energy = target["watts"]
+    data.color = target["color"]
+    data.shadow_soft_size = 0.1
+    obj = bpy.data.objects.new(name, data)
+    obj.location = target["pos"]
+    obj["cp_light"] = item["id"]
+    if not item.get("enabled", True):
+        obj.hide_viewport = True
+        obj.hide_render = True
+    coll.objects.link(obj)
 
 def import_glb(path):
     # Mehrere Aufrufarten, weil sich die Operator-Parameter zwischen Blender-Versionen unterscheiden.
@@ -89,7 +139,7 @@ def import_glb(path):
     return False
 
 def main():
-    path = os.path.normpath(find_glb())
+    path = os.path.normpath(GLB_PATH or find_file(GLB_NAME))
     print("Cloudparty: suche", path, "vorhanden:", os.path.exists(path), "Größe:", os.path.getsize(path) if os.path.exists(path) else "-")
     already = [o for o in bpy.data.objects if o.get("cp_id") is not None]
     if not already:
@@ -119,20 +169,53 @@ def main():
     except Exception as error:  # noqa: BLE001
         print("Beziehungslinien nicht ausgeblendet:", error)
 
-    # Collections nach Gruppen (Eigenschaft cp_group_name aus dem Export)
+    # Collections nach Gruppen (Eigenschaft cp_group_name aus dem Export); mit Manifest liegen sie unter ihrem Geschoss.
+    manifest = load_manifest() or {}
+    objects = manifest.get("objects", [])
+    lights = manifest.get("lights", [])
+    level_of = {item["id"]: item.get("level") for item in objects}
+    used_levels = {item.get("level") for item in objects + lights}
+    level_colls = {}
+    for level in manifest.get("site", {}).get("levels", []):
+        if level["id"] in used_levels:
+            level_colls[level["id"]] = collection_in(scene.collection, level["name"], "level:" + level["id"])
     groups = {}
-    for obj in imported:
-        group = obj.get("cp_group_name") or obj.get("cp_group")
+
+    def collection_for(level, group):
+        # Sammlung für Geschoss und Gruppe; None = weder noch (Objekt bleibt, wo es ist)
+        parent = level_colls.get(level)
         if not group:
+            return parent
+        key = (level if parent else None, group)
+        if key not in groups:
+            groups[key] = collection_in(parent or scene.collection, group, "group:" + str(group))
+        return groups[key]
+
+    group_level = {}
+    for obj in imported:
+        level = level_of.get(obj["cp_id"])
+        if obj.get("cp_group"):
+            group_level.setdefault(obj["cp_group"], level)
+        coll = collection_for(level, obj.get("cp_group_name") or obj.get("cp_group"))
+        if coll:
+            move_to(obj, coll)
+    if level_colls:
+        # Eltern-Knoten der Gruppen zu ihren Mitgliedern legen
+        for obj in list(bpy.data.objects):
+            if obj.get("cp_group") in group_level and obj.get("cp_id") is None:
+                move_to(obj, collection_for(group_level[obj["cp_group"]], obj.get("cp_group_name") or obj["cp_group"]))
+
+    # Punktlichter (nicht in der .glb); beim erneuten Ausführen nicht doppelt anlegen
+    present = {obj.get("cp_light") for obj in bpy.data.objects}
+    lights_coll = None
+    for item in lights:
+        if item["id"] in present:
             continue
-        coll = groups.get(group)
+        coll = collection_for(item.get("level"), item.get("groupName") or item.get("group"))
         if coll is None:
-            coll = bpy.data.collections.new(str(group))
-            scene.collection.children.link(coll)
-            groups[group] = coll
-        for old in list(obj.users_collection):
-            old.objects.unlink(obj)
-        coll.objects.link(obj)
+            lights_coll = lights_coll or collection_in(scene.collection, "Lichter", "lights")
+            coll = lights_coll
+        add_point_light(item, coll)
 
     # Glatte Normalen für Rundungen, Materialien sauber benennen
     for obj in imported:
@@ -204,7 +287,7 @@ def main():
         except TypeError:
             continue
 
-    print("Cloudparty-Import fertig:", len(imported), "Objekte,", len(groups), "Gruppen")
+    print("Cloudparty-Import fertig:", len(imported), "Objekte,", len(groups), "Gruppen,", len(level_colls), "Geschosse,", len(lights), "Lichter")
 
 main()
 `;
