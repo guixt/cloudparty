@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compactPlan, hasCycle, isRunnable, normalizePlans, PLAN_EXTENSION_KEY, PLAN_LIMITS, runOrder } from '../../../shared/plan';
+import { compactPlan, hasCycle, isRunnable, normalizeChecks, normalizePlans, openCriteria, PLAN_EXTENSION_KEY, PLAN_LIMITS, runOrder } from '../../../shared/plan';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
 import { addEdge, addNode, createPlan, deletePlan, getPlan, listPlans, PlanError, removeNode, updateNode, type PlanCtx } from './api';
@@ -124,5 +124,59 @@ describe('Plan-Kern', () => {
     const one = compactPlan(getPlan(ctx, plan.id)!, plan.nodes[1].id) as any;
     expect(one.knoten.map((n: any) => n.titel)).toEqual(['Fundament', 'Wände']);
     expect(one.knoten[1].nach).toEqual([plan.nodes[0].id]);
+  });
+});
+
+describe('Bereich und Abnahmekriterien', () => {
+  const mk = () => {
+    const bus = new EventBus();
+    return { bus, store: createWorldStore(bus) } as PlanCtx;
+  };
+  const scope = { zone: 'bad', level: 'eg', bbox: [[4, 3, 2], [0, 0, 5]] as [[number, number, number], [number, number, number]], group: 'Bad EG' };
+
+  it('überstehen Speichern und Lesen; Ecken werden sortiert, Leeres fällt weg', () => {
+    const ctx = mk();
+    const plan = createPlan(ctx, 'Haus', [{ title: 'Bad', scope, acceptance: ['Tür  frei\nund offen', ' '] }, { title: 'Alt' }]);
+    addNode(ctx, plan.id, { title: 'Neu', acceptance: ['x'], scope: { group: 'G' } });
+    const [a, b, c] = getPlan(ctx, plan.id)!.nodes;
+    expect(a.scope).toEqual({ ...scope, bbox: [[0, 0, 2], [4, 3, 5]] });
+    expect(a.acceptance).toEqual(['Tür frei und offen']);
+    expect('scope' in b || 'acceptance' in b).toBe(false);
+    expect(c).toMatchObject({ acceptance: ['x'], scope: { group: 'G' } });
+  });
+
+  it('updateNode ändert und entfernt; geänderte Kriterien verwerfen alte Prüfungen', () => {
+    const ctx = mk();
+    const plan = createPlan(ctx, 'Haus', [{ title: 'Bad', scope, acceptance: ['a', 'b'] }]);
+    const id = plan.nodes[0].id;
+    const read = () => getPlan(ctx, plan.id)!.nodes[0];
+    updateNode(ctx, plan.id, id, { result: { entityIds: [], summary: 's', checks: [{ criterion: 1, ok: true }, { criterion: 9, ok: true }] } });
+    expect(read().result?.checks).toEqual([{ criterion: 1, ok: true }]);
+    updateNode(ctx, plan.id, id, { acceptance: ['a', 'b'] });
+    expect(read().result?.checks).toHaveLength(1);
+    updateNode(ctx, plan.id, id, { status: 'done' });
+    updateNode(ctx, plan.id, id, { acceptance: ['a', 'b'] });
+    expect(read().status).toBe('done');
+    updateNode(ctx, plan.id, id, { acceptance: ['c'] });
+    expect(read().result?.checks).toBeUndefined();
+    expect(read().status).toBe('partial');
+    updateNode(ctx, plan.id, id, { acceptance: [], scope: null });
+    expect(read().acceptance).toBeUndefined();
+    expect(read().scope).toBeUndefined();
+  });
+
+  it('lehnt zu viele, zu lange und falsche Angaben ab', () => {
+    const ctx = mk();
+    const make = (extra: object) => () => createPlan(ctx, 'P', [{ title: 'A', ...extra }]);
+    expect(make({ acceptance: Array(PLAN_LIMITS.acceptance + 1).fill('x') })).toThrow(/Zu viele/);
+    expect(make({ acceptance: ['x'.repeat(PLAN_LIMITS.criterion + 1)] })).toThrow(/zu lang/);
+    expect(make({ scope: { bbox: [[0, 0, 0]] } })).toThrow(/zwei Ecken/);
+    expect(make({ scope: 'bad' })).toThrow(PlanError);
+  });
+
+  it('widersprüchliche Prüfungen: nicht ok gewinnt', () => {
+    const checks = normalizeChecks([{ criterion: 1, ok: false }, { criterion: 1, ok: true }, { criterion: 2, ok: true }, { criterion: 0, ok: true }], 3);
+    expect(checks).toEqual([{ criterion: 1, ok: false }, { criterion: 2, ok: true }]);
+    expect(openCriteria(['a', 'b', 'c'], checks)).toEqual([1, 3]);
   });
 });

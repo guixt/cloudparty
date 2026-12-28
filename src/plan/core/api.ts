@@ -3,7 +3,7 @@
  * Sie lesen und schreiben `world.extensions['cloudparty.plans']` im WorldStore und melden `plan.changed`.
  * Alle Funktionen werfen `PlanError` mit deutscher Meldung bei ungültigen Eingaben.
  */
-import { PLAN_EXTENSION_KEY, PLAN_LIMITS, hasCycle, normalizePlans, type PlanEdge, type PlanNode, type PlanResult, type PlanSpec, type PlanStatus } from '../../../shared/plan';
+import { PLAN_EXTENSION_KEY, PLAN_LIMITS, hasCycle, normalizeAcceptance, normalizePlans, normalizeScope, type PlanEdge, type PlanNode, type PlanResult, type PlanScope, type PlanSpec, type PlanStatus } from '../../../shared/plan';
 import { newEntityId } from '../../../shared/types';
 import type { EventBus } from '../../core/events';
 import type { WorldStore } from '../../core/store';
@@ -22,6 +22,8 @@ export interface NodeInput {
   notes?: string;
   /** Kennungen der Knoten, von denen dieser abhängt. */
   after?: string[];
+  scope?: PlanScope;
+  acceptance?: string[];
 }
 
 export function listPlans(ctx: PlanCtx): PlanSpec[] {
@@ -72,6 +74,40 @@ function checkNotes(notes: unknown): string {
   return notes;
 }
 
+/** Bereich prüfen; leerer Bereich (`{}`) = keiner. */
+export function checkScope(raw: unknown): PlanScope | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new PlanError('Der Bereich (scope) muss ein Objekt mit zone, level, bbox oder group sein.');
+  const s = raw as Record<string, unknown>;
+  for (const key of ['zone', 'level', 'group'] as const) {
+    const v = s[key];
+    if (v === undefined) continue;
+    if (typeof v !== 'string') throw new PlanError(`scope.${key} muss Text sein.`);
+    if (v.trim().length > PLAN_LIMITS.scopeText) throw new PlanError(`scope.${key} ist zu lang (max. ${PLAN_LIMITS.scopeText} Zeichen).`);
+  }
+  const scope = normalizeScope(raw);
+  if (s.bbox !== undefined && !scope?.bbox) throw new PlanError('scope.bbox muss aus zwei Ecken bestehen: [[x, y, z], [x, y, z]].');
+  return scope;
+}
+
+/** Abnahmekriterien prüfen; leere Einträge fallen weg. */
+export function checkAcceptance(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.some((c) => typeof c !== 'string')) throw new PlanError('Abnahmekriterien (acceptance) müssen eine Liste von Texten sein.');
+  const filled = (raw as string[]).filter((c) => c.trim());
+  if (filled.length > PLAN_LIMITS.acceptance) throw new PlanError(`Zu viele Abnahmekriterien (max. ${PLAN_LIMITS.acceptance}).`);
+  const long = filled.findIndex((c) => c.replace(/\s+/g, ' ').trim().length > PLAN_LIMITS.criterion);
+  if (long >= 0) throw new PlanError(`Abnahmekriterium ${long + 1} ist zu lang (max. ${PLAN_LIMITS.criterion} Zeichen).`);
+  return normalizeAcceptance(filled);
+}
+
+/** Bereich und Kriterien als Knotenfelder (nur gesetzte). */
+function extras(input: Pick<NodeInput, 'scope' | 'acceptance'>): Pick<PlanNode, 'scope' | 'acceptance'> {
+  const scope = checkScope(input.scope);
+  const acceptance = checkAcceptance(input.acceptance);
+  return { ...(scope ? { scope } : {}), ...(acceptance.length > 0 ? { acceptance } : {}) };
+}
+
 /** Einfache Spaltenanordnung nach Abhängigkeitstiefe, damit neue Knoten nicht übereinander liegen. */
 export function layoutPlan(plan: PlanSpec): void {
   const depth = new Map<string, number>();
@@ -106,7 +142,7 @@ export function createPlan(ctx: PlanCtx, title: string, inputs: NodeInput[]): Pl
       if (names.has(input.id)) throw new PlanError(`Die Kennung „${input.id}“ kommt doppelt vor.`);
       names.set(input.id, id);
     }
-    plan.nodes.push({ id, title: checkTitle(input.title), notes: checkNotes(input.notes), status: 'open', x: 0, y: 0, ...(input.id ? { key: input.id.slice(0, 40) } : {}) });
+    plan.nodes.push({ id, title: checkTitle(input.title), notes: checkNotes(input.notes), status: 'open', x: 0, y: 0, ...(input.id ? { key: input.id.slice(0, 40) } : {}), ...extras(input) });
   }
   inputs.forEach((input, i) => {
     for (const ref of input.after ?? []) {
@@ -138,7 +174,7 @@ export function deletePlan(ctx: PlanCtx, planId: string): void {
 export function addNode(ctx: PlanCtx, planId: string, input: Omit<NodeInput, 'id'> & { key?: string; afterIds?: string[]; x?: number; y?: number }): PlanNode {
   return mutate(ctx, planId, (plan) => {
     if (plan.nodes.length >= PLAN_LIMITS.nodes) throw new PlanError(`Zu viele Knoten (max. ${PLAN_LIMITS.nodes}).`);
-    const n: PlanNode = { id: newEntityId('pk'), title: checkTitle(input.title), notes: checkNotes(input.notes), status: 'open', x: input.x ?? 0, y: input.y ?? 0, ...(input.key ? { key: input.key.slice(0, 40) } : {}) };
+    const n: PlanNode = { id: newEntityId('pk'), title: checkTitle(input.title), notes: checkNotes(input.notes), status: 'open', x: input.x ?? 0, y: input.y ?? 0, ...(input.key ? { key: input.key.slice(0, 40) } : {}), ...extras(input) };
     for (const from of input.afterIds ?? []) node(plan, from);
     plan.nodes.push(n);
     for (const from of input.afterIds ?? []) plan.edges.push({ from, to: n.id });
@@ -154,6 +190,10 @@ export interface NodePatch {
   x?: number;
   y?: number;
   result?: PlanResult | null;
+  /** null oder {} entfernt den Bereich. */
+  scope?: PlanScope | null;
+  /** Leere Liste entfernt die Kriterien. */
+  acceptance?: string[];
 }
 
 export function updateNode(ctx: PlanCtx, planId: string, nodeId: string, patch: NodePatch): PlanNode {
@@ -164,6 +204,22 @@ export function updateNode(ctx: PlanCtx, planId: string, nodeId: string, patch: 
     if (patch.status !== undefined) n.status = patch.status;
     if (patch.x !== undefined && Number.isFinite(patch.x)) n.x = patch.x;
     if (patch.y !== undefined && Number.isFinite(patch.y)) n.y = patch.y;
+    if (patch.scope !== undefined) {
+      const scope = checkScope(patch.scope);
+      if (scope) n.scope = scope;
+      else delete n.scope;
+    }
+    if (patch.acceptance !== undefined) {
+      const acceptance = checkAcceptance(patch.acceptance);
+      // Prüfungen beziehen sich auf Nummern: nach einer Änderung der Liste gelten sie nicht mehr.
+      // Ein fertiger Knoten ist damit noch nicht neu abgenommen und zählt nur als teilweise fertig.
+      if (JSON.stringify(acceptance) !== JSON.stringify(n.acceptance ?? [])) {
+        delete n.result?.checks;
+        if (n.status === 'done' && acceptance.length > 0) n.status = 'partial';
+      }
+      if (acceptance.length > 0) n.acceptance = acceptance;
+      else delete n.acceptance;
+    }
     if (patch.result === null) delete n.result;
     else if (patch.result) n.result = patch.result;
     return n;

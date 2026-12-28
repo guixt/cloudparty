@@ -1,5 +1,6 @@
 /** Reine Logik des Plan-Editors: Geometrie, Kantenpfade, Fortschritt, Ausführbarkeits-Gründe. */
-import { isQueueable, predecessors, queueableOrder, type PlanNode, type PlanSpec, type PlanStatus } from '../../../shared/plan';
+import { isQueueable, openCriteria, predecessors, queueableOrder, type PlanNode, type PlanScope, type PlanSpec, type PlanStatus } from '../../../shared/plan';
+import type { SiteSpec } from '../../../shared/site';
 
 export const NODE_W = 200;
 export const NODE_H = 92;
@@ -67,6 +68,25 @@ export const previewNotes = (notes: string, max = 70): string => {
 };
 
 export const entityCount = (n: PlanNode): number => n.result?.entityIds.length ?? 0;
+
+/** „2/3 Kriterien“ (erfüllt/alle), leer ohne Kriterien. */
+export function acceptanceText(n: PlanNode): string {
+  const total = n.acceptance?.length ?? 0;
+  return total === 0 ? '' : `${total - openCriteria(n.acceptance, n.result?.checks).length}/${total} Kriterien`;
+}
+
+/** Name zu einer id aus dem Bauplan; unbekannte ids werden als fehlend gekennzeichnet. */
+export const siteName = (items: ReadonlyArray<{ id: string; name: string }>, id: string): string => items.find((i) => i.id === id)?.name ?? `${id} (fehlt im Bauplan)`;
+
+export const bboxText = (b: NonNullable<PlanScope['bbox']>): string => b.map((p) => `(${p.map((c) => String(Math.round(c * 100) / 100).replace('.', ',')).join(' | ')})`).join(' bis ');
+
+/** Kurztext des Bereichs für die Knotenkarte: das Genaueste zuerst; leer ohne Bereich. */
+export function scopeText(scope: PlanScope | undefined, site: SiteSpec): string {
+  if (!scope) return '';
+  if (scope.zone) return siteName(site.zones, scope.zone);
+  if (scope.level) return siteName(site.levels, scope.level);
+  return scope.group ?? (scope.bbox ? 'Quader' : '');
+}
 
 /** Anzeigenamen der Vorgänger (für die Seitenleiste). */
 export const predecessorTitles = (plan: PlanSpec, nodeId: string): string[] => predecessors(plan, nodeId).map((p) => p.title);
