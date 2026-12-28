@@ -22,7 +22,7 @@ import { placeInSite } from './manifest';
 import { exportMaterialPlan } from './materialPlan';
 
 /** Entity-Arten ohne eigene Geometrie oder mit Effekten, die glTF nicht kennt. */
-export const NOT_EXPORTED_REFS = new Set(['EntitySpec.light', 'EntitySpec.avatar-spawn', 'EntitySpec.water', 'EntitySpec.waterfall', 'EntitySpec.mirror']);
+export const NOT_EXPORTED_REFS = new Set(['EntitySpec.light', 'EntitySpec.sound', 'EntitySpec.avatar-spawn', 'EntitySpec.water', 'EntitySpec.waterfall', 'EntitySpec.mirror']);
 
 export interface ExportOptions {
   /** Nur diese Entity-ids (Auswahl); sonst alle. */

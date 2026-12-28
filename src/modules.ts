@@ -19,6 +19,7 @@ import library from './library';
 import graphEditor from './graph/editor';
 import planEditor from './plan/editor';
 import water from './world/water';
+import sound from './world/sound';
 import materials from './world/materials';
 import graphics from './ui/graphics';
 import aiCore from './ai/core';
@@ -34,6 +35,7 @@ export const modules: GameModule[] = [
   brickCulling, // Sichtbarkeit von Steinen
   media, // 12
   water, // 23
+  sound, // Klang und Bewegung im Takt
   materials, // 22
   physics, // 5
   avatar, // 2

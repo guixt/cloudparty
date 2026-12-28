@@ -21,7 +21,7 @@ export interface Obb {
 
 const PRIMITIVES = new Set(['EntitySpec.box', 'EntitySpec.sphere', 'EntitySpec.cylinder', 'EntitySpec.cone', 'EntitySpec.torus', 'EntitySpec.plane']);
 /** Dinge ohne feste Körper (Zonen, Lichter, Startpunkte). */
-const IGNORED_REFS = new Set(['EntitySpec.light', 'EntitySpec.avatar-spawn']);
+const IGNORED_REFS = new Set(['EntitySpec.light', 'EntitySpec.sound', 'EntitySpec.avatar-spawn']);
 
 /**
  * Lokale Hülle einer Freiform in Weltmaßen: Mitte (Welt) und volle Größe (mit Skalierung, ohne Drehung). Null bei unbrauchbarem State.

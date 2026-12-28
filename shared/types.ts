@@ -232,6 +232,7 @@ export const PREFAB_REFS = [
   'EntitySpec.waterfall',
   'EntitySpec.brick',
   'EntitySpec.freeform',
+  'EntitySpec.sound',
 ] as const;
 export type PrefabRef = (typeof PREFAB_REFS)[number];
 

@@ -3,6 +3,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera';
 import { buildTrack, sampleTrack, type Tour, type TourPose } from '../../shared/tour';
 import { hideBuildHelpers } from '../ai/core/capture';
 import type { GameContext } from '../core/context';
+import { restartSounds } from '../world/sound';
 import { applyPose, tourCamera } from './render';
 import { tourState } from './state';
 import { exportVideo } from './video';
@@ -31,6 +32,7 @@ export function playTour(ctx: GameContext, tour: Tour, from = 0): void {
   const camera = tourCamera(scene);
   const previous: Camera | null = scene.activeCamera;
   tourState.setState({ playing: { id: tour.id, time: Math.min(from, track.duration), duration: track.duration, paused: false } });
+  restartSounds();
   // Vor den Animationen: Danach hat Babylon die Kamera des Bildes schon gewählt.
   const before = scene.onBeforeAnimationsObservable.add(() => {
     const p = tourState.getState().playing;
@@ -95,7 +97,7 @@ export async function exportTour(ctx: GameContext, tour: Tour, o: { width: numbe
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    result = { ok: true, text: `Video „${name}“ ist fertig und liegt bei den Downloads (${video.seconds.toFixed(1).replace('.', ',')} s, ${(video.blob.size / 1e6).toFixed(1).replace('.', ',')} MB).` };
+    result = { ok: true, text: `Video „${name}“ ist fertig und liegt bei den Downloads (${video.seconds.toFixed(1).replace('.', ',')} s, ${(video.blob.size / 1e6).toFixed(1).replace('.', ',')} MB${video.sound ? ', mit Ton' : ''}).${video.note ? ` ${video.note}` : ''}` };
   } catch (error) {
     const aborted = controller.signal.aborted;
     result = { ok: false, text: aborted ? 'Der Video-Export wurde abgebrochen.' : `Der Video-Export ist fehlgeschlagen: ${(error as Error).message}` };

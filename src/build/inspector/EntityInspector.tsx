@@ -1,3 +1,4 @@
+import { SOUND_REF } from '../../../shared/sound';
 import type { GameContext } from '../../core/context';
 import { labelForRef } from '../catalog';
 import { Field, TextField } from '../fields';
@@ -9,6 +10,7 @@ import { PhysicsSection } from './sections/PhysicsSection';
 import { ParticlesSection } from './sections/ParticlesSection';
 import { StateSection } from './sections/StateSection';
 import { MediaSection } from './sections/MediaSection';
+import { SoundSection } from './sections/SoundSection';
 import { ModelSection } from './sections/ModelSection';
 import { FreeformSection } from './sections/FreeformSection';
 import { ScriptSection } from './sections/ScriptSection';
@@ -46,12 +48,14 @@ export function EntityInspector({ ctx, id }: { ctx: GameContext; id: string }) {
           Löschen
         </button>
       </div>
+      <SoundSection ctx={ctx} entity={entity} patch={patch} />
       <TransformSection entity={entity} patch={patch} />
       <MaterialSection entity={entity} patch={patch} />
       <FreeformSection entity={entity} patch={patch} />
       <PhysicsSection entity={entity} patch={patch} />
       <ParticlesSection entity={entity} patch={patch} />
-      <StateSection entity={entity} patch={patch} />
+      {/* Der Klang hat eigene Felder; seine Tondatei gehört nicht ins JSON-Feld. */}
+      {entity.ref !== SOUND_REF && <StateSection entity={entity} patch={patch} />}
       <MediaSection ctx={ctx} entity={entity} patch={patch} />
       <ModelSection ctx={ctx} entity={entity} patch={patch} />
       <ScriptSection ctx={ctx} entity={entity} patch={patch} />

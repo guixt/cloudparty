@@ -74,7 +74,7 @@ function boxOf(e: EntitySpec): { box: Box; approx: boolean } {
   return { box: unionBox(pts.map((p) => ({ min: p, max: p }))), approx: false };
 }
 
-const NOT_SOLID = new Set(['EntitySpec.light', 'EntitySpec.avatar-spawn']);
+const NOT_SOLID = new Set(['EntitySpec.light', 'EntitySpec.sound', 'EntitySpec.avatar-spawn']);
 /** Abstand der Abtastpunkte auf Freiform-Netzen. */
 const SAMPLE = 0.12;
 

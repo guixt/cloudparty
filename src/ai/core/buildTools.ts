@@ -546,7 +546,7 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
     let on: string | null = null;
     for (const id of state.order) {
       const e = state.entities[id];
-      if (!e || e.physics?.mode === 'trigger' || e.ref === 'EntitySpec.avatar-spawn' || e.ref.startsWith('EntitySpec.water') || e.ref === 'EntitySpec.light') continue;
+      if (!e || e.physics?.mode === 'trigger' || e.ref === 'EntitySpec.avatar-spawn' || e.ref.startsWith('EntitySpec.water') || e.ref === 'EntitySpec.light' || e.ref === 'EntitySpec.sound') continue;
       const { box } = entityBox(e);
       if (x >= box.min[0] && x <= box.max[0] && z >= box.min[2] && z <= box.max[2] && box.max[1] > top) {
         top = box.max[1];

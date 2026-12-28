@@ -25,6 +25,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `src/graph/` – Logik-Graph-Editor und KI-Unterstützung (`editor`, `ai`).
 - `src/site/` – Bauplan (`core` Zugriff, `ui` Overlay und Abschnitt, `templates` Möblierung); Vertrag `shared/site.ts`, Doku `docs/bauplan.md`.
 - `src/tour/` – Kamerafahrten und Video-Export; Vertrag `shared/tour.ts`, Doku `docs/kamerafahrt.md`.
+- `src/world/sound/` – Klang-Objekte, Bewegung im Takt (`state.motion`), Tonspur fürs Video; Vertrag `shared/sound.ts`, Doku `docs/klang.md`.
 - `src/library/` – Bibliothek wiederverwendbarer Objekte und Gruppen.
 - `src/net/` – Client-Netz: Verbindung, Synchronisation, Chat, entfernte Avatare.
 - `src/ui/shell/` – Shell mit Menüs, Weltwahl und Anmeldung; `src/ui/graphics/` Grafik-Einstellungen.

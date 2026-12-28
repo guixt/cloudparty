@@ -17,6 +17,7 @@ export function shapeKindForRef(ref: string, mode: PhysicsMode): ShapeKind {
     case 'EntitySpec.plane':
     case 'EntitySpec.avatar-spawn':
     case 'EntitySpec.light':
+    case 'EntitySpec.sound':
     case 'EntitySpec.media-image':
     case 'EntitySpec.media-web':
     case 'EntitySpec.media-video':

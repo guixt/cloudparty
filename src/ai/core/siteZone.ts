@@ -26,7 +26,7 @@ export const DOOR_EDGE_DISTANCE = 0.6;
 const IMPASSABLE = 0.3;
 
 /** Ohne feste Körper oder ohne Bedeutung für den Platz im Raum. */
-const IGNORED_REFS = new Set(['EntitySpec.light', 'EntitySpec.avatar-spawn', 'EntitySpec.water', 'EntitySpec.waterfall']);
+const IGNORED_REFS = new Set(['EntitySpec.light', 'EntitySpec.sound', 'EntitySpec.avatar-spawn', 'EntitySpec.water', 'EntitySpec.waterfall']);
 
 /** Maße der einfachen Möbel-Bausteine (src/world/entities/prefabs.ts); entityBox schätzt sie nur aus der Skalierung. */
 function prefabSize(e: EntitySpec): Vec3 | null {

@@ -129,6 +129,8 @@ export const CATALOG: CatalogItem[] = [
     defaults: { name: 'Folien', media: { kind: 'slides', urls: [], slide: 0 }, physics: solid } },
   { key: 'media-text', ref: 'EntitySpec.media-text', label: 'Text', category: 'Medien', anchor: 'ground', scale: [1, 1, 1],
     defaults: { name: 'Text', media: { kind: 'text', text: 'Hallo Welt' }, physics: solid } },
+  { key: 'sound', ref: 'EntitySpec.sound', label: 'Klang', category: 'Medien', anchor: 'ground', lift: 1, scale: [1, 1, 1],
+    defaults: { name: 'Klang', material: { color: '#8fd3ff' }, state: { volume: 0.8, range: 60, loop: true, playing: true }, physics: { mode: 'none' } } },
   // Wasser und Spiegel (Paket 23). Größe über scale: x/z = Ausdehnung, y = Tiefe bzw. Dicke.
   { key: 'water', ref: 'EntitySpec.water', label: 'Wasser', category: 'Natur', anchor: 'ground', scale: [8, 1, 8],
     defaults: { name: 'Wasser', material: { color: '#2c9fd9' }, state: { waves: 0.4 }, physics: { mode: 'trigger' } } },

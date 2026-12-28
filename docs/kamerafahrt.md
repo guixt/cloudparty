@@ -22,6 +22,6 @@ Die KI hat dafür `tour_get`, `tour_set`, `tour_template`, `tour_check` und `tou
 
 ## Grenzen
 
-- Kein Ton. Eingebettete Webseiten, YouTube und Namensschilder liegen als HTML über der Szene und fehlen im Video.
+- Ton kommt nur von Klang-Objekten (`docs/klang.md`). Eingebettete Webseiten, YouTube und Namensschilder liegen als HTML über der Szene und fehlen im Video.
 - Video-Texturen und Skripte, die selbst `Date.now()` lesen, laufen in Echtzeit statt im Bildtakt.
 - Änderungen an Fahrten haben kein Strg+Z.

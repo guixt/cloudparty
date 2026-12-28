@@ -172,7 +172,7 @@ function checkOne(ctx: ToolContext, raw: unknown, index: number): CheckResult {
       let on: string | null = null;
       for (const id of order) {
         const e = entities[id];
-        if (!e || mine.has(id) || e.physics?.mode === 'trigger' || e.ref === 'EntitySpec.light' || e.ref === 'EntitySpec.avatar-spawn' || e.ref.startsWith('EntitySpec.water')) continue;
+        if (!e || mine.has(id) || e.physics?.mode === 'trigger' || e.ref === 'EntitySpec.light' || e.ref === 'EntitySpec.sound' || e.ref === 'EntitySpec.avatar-spawn' || e.ref.startsWith('EntitySpec.water')) continue;
         const { box } = entityBox(e);
         const overlapsXZ = box.min[0] < u.box.max[0] && box.max[0] > u.box.min[0] && box.min[2] < u.box.max[2] && box.max[2] > u.box.min[2];
         if (overlapsXZ && box.max[1] <= u.box.min[1] + 0.5 && box.max[1] > surface) {
@@ -244,7 +244,7 @@ function obstacles(ctx: ToolContext, height: number): Box[] {
   const out: Box[] = [];
   for (const id of order) {
     const e = entities[id];
-    if (!e || e.physics?.mode === 'trigger' || e.ref === 'EntitySpec.light' || e.ref === 'EntitySpec.avatar-spawn' || e.ref.startsWith('EntitySpec.water')) continue;
+    if (!e || e.physics?.mode === 'trigger' || e.ref === 'EntitySpec.light' || e.ref === 'EntitySpec.sound' || e.ref === 'EntitySpec.avatar-spawn' || e.ref.startsWith('EntitySpec.water')) continue;
     const { box } = entityBox(e);
     if (box.max[1] <= FLOOR_TOP || box.min[1] >= height) continue; // Bodenplatten und hoch Hängendes stören nicht
     out.push(box);

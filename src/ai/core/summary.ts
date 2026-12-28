@@ -93,9 +93,14 @@ export function entitySummary(e: EntitySpec, includeGraph = false) {
     if (Object.keys(d).length > 0) out.medien_details = d;
   }
   if (e.particles?.enabled) out.partikel = e.particles.preset;
-  if (e.state && Object.keys(e.state).length > 0) out.zustand = e.state;
+  if (e.state && Object.keys(e.state).length > 0) out.zustand = shortState(e.state);
   if (e.meta?.by) out.von = e.meta.by;
   return out;
+}
+
+/** Hochgeladene Dateien (data:-URLs) sind sehr lang und sagen der KI nichts. */
+function shortState(state: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(state).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('data:') ? '(hochgeladene Datei)' : v]));
 }
 
 export function prefabCatalog() {
