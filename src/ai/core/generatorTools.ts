@@ -79,6 +79,11 @@ function freeform(pos: Vec3, state: unknown, input: Record<string, unknown>, nam
   return withGroup(applyCommon(base, common(input, override), base), name, group);
 }
 
+/** Ruhige Standardfarben, wenn kein Material angegeben ist (statt der bunten Farben der Grundformen). */
+const STONE = { color: '#d8d0c2', roughness: 0.85 };
+const METAL = { color: '#6f757c', metallic: 0.8, roughness: 0.4 };
+const withDefault = (input: Record<string, unknown>, material: Record<string, unknown>): Record<string, unknown> => (input.material === undefined ? { ...input, material } : input);
+
 /** Balken (Zylinder) von a nach b. */
 function beam(a: Vec3, b: Vec3, thickness: number, input: Record<string, unknown>, name: string, group: Group, override?: Record<string, unknown>): EntitySpec {
   const t = beamTransform(a, b, thickness);
@@ -250,11 +255,11 @@ registerHandlers({
     plan.pieces.forEach((piece, i) => {
       const ref = piece.shape === 'box' ? 'EntitySpec.box' : 'EntitySpec.cylinder';
       const label = piece.role === 'stufe' ? `${name} Stufe ${i + 1}` : piece.role === 'podest' ? `${name} Podest` : `${name} Spindel`;
-      entities.push(primitive(ref, piece.center, yawQuat(piece.yaw), piece.size, input, label, group));
+      entities.push(primitive(ref, piece.center, yawQuat(piece.yaw), piece.size, withDefault(input, piece.shape === 'box' ? STONE : METAL), label, group));
     });
     if (railing) {
-      for (const post of plan.posts) entities.push(beam(post.base, [post.base[0], post.base[1] + post.height, post.base[2]], 0.05, input, `${name} Geländerpfosten`, group));
-      for (const [a, b] of plan.rails) entities.push(beam(a, b, 0.05, input, `${name} Handlauf`, group));
+      for (const post of plan.posts) entities.push(beam(post.base, [post.base[0], post.base[1] + post.height, post.base[2]], 0.05, withDefault(input, METAL), `${name} Geländerpfosten`, group));
+      for (const [a, b] of plan.rails) entities.push(beam(a, b, 0.05, withDefault(input, METAL), `${name} Handlauf`, group));
     }
     // Erst schneiden, dann anlegen: sonst hielte die Plattensuche die eigenen Stufen für Quader-Platten.
     const cutLines = cut ? cutSlabs(ctx, plan, fromY, toY) : [];
@@ -269,7 +274,8 @@ registerHandlers({
     );
   },
 
-  async add_railing(input, ctx, counters) {
+  async add_railing(rawInput, ctx, counters) {
+    const input = withDefault(rawInput, METAL);
     const closed = bool(input.closed, 'closed', false);
     const path = parsePath(input.path, closed);
     const yIn = input.y ?? input.y0;
@@ -305,7 +311,8 @@ registerHandlers({
     );
   },
 
-  async add_colonnade(input, ctx, counters) {
+  async add_colonnade(rawInput, ctx, counters) {
+    const input = withDefault(rawInput, STONE);
     const closed = bool(input.closed, 'closed', false);
     const path = parsePath(input.path, closed);
     const yIn = input.y ?? input.y0;

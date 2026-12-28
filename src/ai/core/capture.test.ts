@@ -44,7 +44,7 @@ describe('captureView (KI-Screenshot)', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('ohne Babylon-FXAA, mit Zeitgrenze und kurzlebiger Kamera', async () => {
+  it('ohne Babylon-FXAA, mit Zeitgrenze; die Aufnahmekamera wird wiederverwendet', async () => {
     const t = setup();
     const before = t.main._postProcesses.length;
     expect(await captureView(t.ctx, { center: [0, 1, 0], radius: 3, view: 'iso' })).toBe('QUJD');
@@ -54,7 +54,12 @@ describe('captureView (KI-Screenshot)', () => {
     expect(typeof calls[0][12]).toBe('function'); // customizeTexture: nur bereite Objekte
     expect((calls[0][1] as { name: string }).name.startsWith(TRANSIENT_CAMERA_PREFIX)).toBe(true);
     expect(t.main._postProcesses.length).toBe(before);
-    expect(t.scene.cameras.map((c) => c.name)).toEqual(['main']);
+    expect(t.scene.activeCamera?.name).toBe('main');
+    // Zweite Aufnahme: keine neue Kamera (Babylon verwaltet Nachbearbeitung nach Kameranamen)
+    const cams = [...t.scene.cameras];
+    await captureView(t.ctx, { center: [5, 1, 0], radius: 3, view: 'top' });
+    expect([...t.scene.cameras]).toEqual(cams);
+    expect(calls[1][1]).toBe(calls[0][1]);
   });
 
   it('Zeitüberschreitung von Babylon: sofort null, Zeichnen wieder an', async () => {
@@ -62,7 +67,7 @@ describe('captureView (KI-Screenshot)', () => {
     mode = 'timeout';
     expect(await captureView(t.ctx, { center: [0, 1, 0], radius: 3, view: 'front' })).toBeNull();
     expect(t.engine.skipFrameRender).toBe(false);
-    expect(t.scene.cameras.map((c) => c.name)).toEqual(['main']);
+    expect(t.scene.activeCamera?.name).toBe('main');
   });
 
   it('Babylon meldet gar nichts: eigene Sicherheitsgrenze greift, danach geht der nächste Screenshot', async () => {

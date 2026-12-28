@@ -17,7 +17,7 @@ import { createCustomEffects } from './post/customEffects';
 import { createGodRays } from './post/godrays';
 import { LOOK_TRANSITION_SECONDS, NEUTRAL_LOOK, lerpLook, postOptionsFor, type LookParams, type PostOptions, type ToneMap } from './post/looks';
 import { createSsao } from './post/ssao';
-import { isTransientCamera } from './post/transient';
+import { isBareCamera, isTransientCamera } from './post/transient';
 
 export interface PostProcessing {
   /** Belichtung des Himmels; der Look wirkt multiplikativ darauf. */
@@ -105,14 +105,16 @@ export function createPostProcessing(scene: Scene): PostProcessing {
   );
 
   // `addCamera`/`removeCamera` bauen die Pipeline neu auf; danach die Zusatzeffekte (Sonnenstrahlen, Look-Shader)
-  // vorsichtshalber neu einordnen. Kurzlebige Kameras (KI-Screenshot) bekommen kein SSAO, damit die SSAO-Pipeline
-  // keine entsorgten Kameras behält.
+  // vorsichtshalber neu einordnen. Aufnahmekameras (KI-Screenshot) bekommen SSAO nur mit dem Voll-Präfix; beim Entfernen
+  // wird es abgehängt, damit die SSAO-Pipeline keine entsorgten Kameras behält.
   const added = scene.onNewCameraAddedObservable.add((camera) => {
+    // Erst SSAO: attach() baut die Haupt-Pipeline neu auf und hängt sie damit dahinter (Verdeckung vor Belichtung und FXAA).
+    if (!isBareCamera(camera)) ssao.attach(camera);
     const rebuilt = attach(camera);
-    if (!isTransientCamera(camera)) ssao.attach(camera);
     if (rebuilt) restackSafely();
   });
   const removed = scene.onCameraRemovedObservable.add((camera) => {
+    if (isTransientCamera(camera)) ssao.detach(camera);
     if (!pipeline || !attached.delete(camera)) return;
     try {
       pipeline.removeCamera(camera);
@@ -208,7 +210,10 @@ export function createPostProcessing(scene: Scene): PostProcessing {
     if (glow) glow.isEnabled = options.glow;
     const hadSsao = ssao.isActive();
     ssao.setEnabled(options.ssao);
-    if (ssao.isActive() !== hadSsao) restack();
+    if (ssao.isActive() !== hadSsao) {
+      pipeline?.prepare(); // Haupt-Pipeline wieder hinter SSAO einreihen
+      restack();
+    }
     godRays.setEnabled(options.godRays);
   };
 

@@ -98,3 +98,11 @@ export function godRayStrength(elevationDeg: number, facing: number): number {
   const face = smoothstep01((facing - 0.1) / 0.35);
   return elev * face;
 }
+
+/**
+ * Schatten-Versatz passend zur Auflösung der Schattenkarte. Zu klein: Streifen und Fugenlinien auf besonnten Wänden;
+ * zu groß: Schatten lösen sich vom Objekt. Halb so feine Karte = doppelt so großer Texel = doppelter Versatz.
+ */
+export function shadowBiasFor(mapSize: number): number {
+  return Math.min(0.0024, Math.max(0.0008, (0.0012 * 2048) / Math.max(256, mapSize)));
+}

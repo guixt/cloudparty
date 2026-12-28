@@ -93,7 +93,7 @@ export const SKY_PRESETS: Record<Exclude<SkyPreset, 'custom'>, SkyLook> = {
     cloudShade: [0.66, 0.74, 0.88],
     sunFactor: 1,
     sunTint: [1, 1, 1],
-    hemiSky: [0.62, 0.78, 1],
+    hemiSky: [0.84, 0.88, 0.95],
     hemiGround: [0.7, 0.66, 0.55],
     hemiIntensity: 0.9,
     fogDensity: 0.0022,

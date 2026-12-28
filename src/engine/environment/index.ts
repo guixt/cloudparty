@@ -51,7 +51,7 @@ class EnvironmentRuntime {
     this.shadows = new ShadowGenerator(2048, this.sun);
     this.shadows.usePercentageCloserFiltering = true;
     this.shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
-    this.shadows.bias = 0.0008;
+    this.shadows.bias = 0.0012; // kleiner: Streifen und Fugenlinien auf besonnten Wänden; größer: Schatten lösen sich vom Objekt
     this.shadows.normalBias = 0.03;
     this.shadows.setDarkness(0.1);
     this.shadows.transparencyShadow = true;

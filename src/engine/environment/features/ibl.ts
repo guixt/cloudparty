@@ -27,7 +27,7 @@ import '@babylonjs/core/Engines/Extensions/engine.cubeTexture';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { EnvironmentSpec } from '../../../../shared/types';
 import type { QualityFeatures } from '../../quality';
-import { luminance, hemiFactor, modeForQuality, sameMode, shouldRefresh, signature, changeScore, type ProbeMode, type SkySample } from '../ibl/logic';
+import { luminance, neutralizeAmbient, hemiFactor, modeForQuality, sameMode, shouldRefresh, signature, changeScore, type ProbeMode, type SkySample } from '../ibl/logic';
 import { buildProceduralCube, encodeFaceRgba8, ENCODE_SCALE } from '../ibl/proceduralSky';
 import type { EnvironmentFeature, EnvironmentHandle } from '../features';
 import { parseLightDirection, resolveSkyLook, sunVector, toLinear, type Rgb } from '../presets';
@@ -209,9 +209,15 @@ export function createIblFeature(handle: EnvironmentHandle): EnvironmentFeature 
       // Erneutes Setzen löst genau ein weiteres Rendern aus.
       probe.cubeTexture.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
     }
+    const stars = curSky.stars;
+    const ambient = cube.faces.map((face) => {
+      const out = new Float32Array(face.length);
+      for (let i = 0; i < face.length; i += 3) out.set(neutralizeAmbient([face[i], face[i + 1], face[i + 2]], stars), i);
+      return out;
+    });
     const info = {
       size: cube.size,
-      right: cube.faces[0], left: cube.faces[1], up: cube.faces[2], down: cube.faces[3], front: cube.faces[4], back: cube.faces[5],
+      right: ambient[0], left: ambient[1], up: ambient[2], down: ambient[3], front: ambient[4], back: ambient[5],
       format: Constants.TEXTUREFORMAT_RGB, type: Constants.TEXTURETYPE_FLOAT, gammaSpace: false,
     };
     const polynomial = CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial(info);

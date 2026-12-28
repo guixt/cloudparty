@@ -3,6 +3,7 @@
  * die Spielkamera bleibt unverändert. Ergebnis: Base64-JPEG ohne Präfix.
  */
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import type { Scene } from '@babylonjs/core/scene';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateScreenshotUsingRenderTarget } from '@babylonjs/core/Misc/screenshotTools';
 import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
@@ -14,7 +15,7 @@ import { Plane } from '@babylonjs/core/Maths/math.plane';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../core/context';
-import { TRANSIENT_CAMERA_PREFIX } from '../../engine/environment/post/transient';
+import { FULL_TRANSIENT_CAMERA_PREFIX, TRANSIENT_CAMERA_PREFIX } from '../../engine/environment/post/transient';
 
 export const VIEW_NAMES = ['front', 'back', 'left', 'right', 'top', 'iso'] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
@@ -139,33 +140,46 @@ function shoot(ctx: Pick<GameContext, 'engine'>, camera: ArcRotateCamera, width:
   });
 }
 
+/** Aufnahmekameras je Szene: [ohne Zusatzeffekte, mit allen Effekten]. */
+const captureCameras = new WeakMap<Scene, { bare?: ArcRotateCamera; full?: ArcRotateCamera }>();
+
 /**
- * Kurzlebige Kamera für die Aufnahme. Immer eine Orbit-Kamera (wie die Spielkamera): Mit einer FreeCamera blieb das
- * Bild in Cloudparty schwarz. Für die freie Kamera wird sie per `setPosition` genau an den Standpunkt gelegt und blickt
- * auf `lookAt`. Clip-Ebenen wie bei der Spielkamera: Himmel und Insel reichen weit hinaus (mit maxZ 2000 fehlten Boden
- * oder das ganze Bild war schwarz).
+ * Kamera für die Aufnahme. Sie bleibt bestehen und wird wiederverwendet: Babylon merkt sich Kameras in den
+ * Nachbearbeitungs-Pipelines nach NAMEN. Eine neue Kamera gleichen Namens bekam ab der zweiten Aufnahme gar keine
+ * Nachbearbeitung mehr (falsche Belichtung, Treppenkanten). Außerdem entfällt der Umbau der Pipelines pro Bild.
+ * Immer eine Orbit-Kamera (wie die Spielkamera): Mit einer FreeCamera blieb das Bild schwarz. Für die freie Kamera wird
+ * sie per `setPosition` genau an den Standpunkt gelegt. Clip-Ebenen wie bei der Spielkamera: Himmel und Insel reichen
+ * weit hinaus (mit maxZ 2000 fehlten Boden oder das ganze Bild).
  */
-function makeCamera(ctx: Pick<GameContext, 'scene'>, req: ViewRequest, view: ViewName): ArcRotateCamera {
-  // Präfix: Post-Effekte erkennen die kurzlebige Kamera und lassen die Spielkamera in Ruhe.
-  const name = `${TRANSIENT_CAMERA_PREFIX}look`;
-  const game = ctx.scene.activeCamera;
-  const minZ = game ? Math.min(0.1, game.minZ) : 0.1;
-  const maxZ = game ? Math.max(4000, game.maxZ) : 4000;
-  let camera: ArcRotateCamera;
-  if (req.eye) {
-    const target = req.lookAt ?? [req.eye[0], req.eye[1], req.eye[2] + 1];
-    camera = new ArcRotateCamera(name, 0, Math.PI / 2, 1, new Vector3(...target), ctx.scene);
+function makeCamera(ctx: Pick<GameContext, 'scene'>, req: ViewRequest, view: ViewName, full = false): ArcRotateCamera {
+  const slot = full ? 'full' : 'bare';
+  const cams = captureCameras.get(ctx.scene) ?? {};
+  captureCameras.set(ctx.scene, cams);
+  let camera = cams[slot];
+  if (!camera || camera.isDisposed()) {
+    // Präfix: Post-Effekte erkennen die Aufnahmekamera schon beim Anmelden.
+    camera = new ArcRotateCamera(`${full ? FULL_TRANSIENT_CAMERA_PREFIX : TRANSIENT_CAMERA_PREFIX}look`, 0, 1, 10, Vector3.Zero(), ctx.scene);
     camera.lowerRadiusLimit = null;
     camera.upperRadiusLimit = null;
+    cams[slot] = camera;
+  }
+  const game = ctx.scene.activeCamera;
+  if (req.eye) {
+    camera.setTarget(new Vector3(...(req.lookAt ?? [req.eye[0], req.eye[1], req.eye[2] + 1])));
     camera.setPosition(new Vector3(...req.eye));
     camera.fov = (Math.min(120, Math.max(20, req.fovDeg ?? FREE_FOV_DEFAULT)) * Math.PI) / 180;
   } else {
     const { alpha, beta } = viewAngles(view);
-    camera = new ArcRotateCamera(name, alpha, beta, cameraDistance(req.radius, req.distance), new Vector3(...req.center), ctx.scene);
+    camera.setTarget(new Vector3(...req.center));
+    camera.alpha = alpha;
+    camera.beta = beta;
+    camera.radius = cameraDistance(req.radius, req.distance);
     camera.fov = CAPTURE_FOV;
   }
-  camera.minZ = minZ;
-  camera.maxZ = maxZ;
+  camera.minZ = game ? Math.min(0.1, game.minZ) : 0.1;
+  camera.maxZ = game ? Math.max(4000, game.maxZ) : 4000;
+  camera.computeWorldMatrix();
+  camera.getViewMatrix(true);
   return camera;
 }
 
@@ -240,20 +254,19 @@ const b64 = (url: string | null): string | null => {
 };
 
 async function renderView(ctx: Pick<GameContext, 'scene' | 'engine'>, req: ViewRequest, view: ViewName, width: number, height: number): Promise<string | null> {
-  const camera = makeCamera(ctx, req, view);
+  // Voll-Kamera: dieselben Effekte (Verdeckung, Look) wie im Spielbild des Nutzers.
   try {
     // Erst die Haupt-Leinwand (echtes Bild mit allen Effekten), bei schwarzem Ergebnis die Render-Textur als Ersatz.
-    const first = b64(await canvasShot(ctx, camera, width, height));
+    const first = b64(await canvasShot(ctx, makeCamera(ctx, req, view, true), width, height));
     const firstOk = first ? ((await meanBrightness(first)) ?? 255) >= BLACK_THRESHOLD : false;
     if (first && firstOk) return first;
-    const second = b64(await shoot(ctx, camera, width, height));
+    const second = b64(await shoot(ctx, makeCamera(ctx, req, view), width, height));
     if (second && ((await meanBrightness(second)) ?? 255) >= BLACK_THRESHOLD) return second;
     return null; // beide Wege schwarz oder leer: lieber ehrlich scheitern als ein schwarzes Bild liefern
 
   } catch {
     return null;
   } finally {
-    camera.dispose();
     // Babylon schaltet während der Aufnahme das normale Zeichnen ab; nach Fehlern oder Abbruch nie so stehen lassen.
     ctx.engine.skipFrameRender = false;
   }

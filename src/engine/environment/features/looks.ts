@@ -6,7 +6,7 @@ import type { EnvironmentSpec } from '../../../../shared/types';
 import type { QualityFeatures } from '../../quality';
 import type { EnvironmentFeature, EnvironmentHandle } from '../features';
 import { createPhotoMode } from '../post/photo';
-import { resolveLook, shadowOptionsFor } from '../post/looks';
+import { resolveLook, shadowOptionsFor, shadowBiasFor } from '../post/looks';
 
 export function createLooksFeature(handle: EnvironmentHandle): EnvironmentFeature {
   const { post, shadows, ctx } = handle;
@@ -40,6 +40,7 @@ export function createLooksFeature(handle: EnvironmentHandle): EnvironmentFeatur
       post.setQuality(features);
       const opts = shadowOptionsFor(features);
       try {
+        shadows.bias = shadowBiasFor(opts.size);
         if (shadows.usePercentageCloserFiltering !== opts.soft) shadows.usePercentageCloserFiltering = opts.soft;
         if (opts.size !== shadowSize) {
           shadowSize = opts.size;

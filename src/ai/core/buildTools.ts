@@ -368,7 +368,7 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
     const ids: string[] = [];
     const made: EntitySpec[] = [];
     pieces.forEach((p, i) => {
-      const entity = makePiece('EntitySpec.box', p.center, yawQuat(p.yawDeg), p.size, input, `${name} ${i + 1}`, group);
+      const entity = makePiece('EntitySpec.box', p.center, yawQuat(p.yawDeg), p.size, input.material === undefined ? { ...input, material: { color: '#ece7dd', roughness: 0.9 } } : input, `${name} ${i + 1}`, group);
       ctx.store.getState().addEntity(entity, opts);
       ids.push(entity.id);
       made.push(entity);

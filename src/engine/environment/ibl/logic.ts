@@ -19,6 +19,17 @@ export interface SkySample {
   stars: number;
 }
 
+/**
+ * Umgebungslicht (nicht die Spiegelung) weniger bunt machen: Der knallblaue Himmel färbt sonst weiße Wände im Schatten
+ * blau; in Wirklichkeit mischt sich viel neutrales Licht von Boden, Wolken und Wänden dazu, und das Auge gleicht ab.
+ * Die Helligkeit bleibt gleich. Nachts (Sterne) bleibt die blaue Stimmung weitgehend erhalten.
+ */
+export function neutralizeAmbient(c: Rgb, stars: number): Rgb {
+  const k = 0.75 * (1 - 0.7 * Math.min(1, Math.max(0, stars)));
+  const l = luminance(c);
+  return [c[0] + (l - c[0]) * k, c[1] + (l - c[1]) * k, c[2] + (l - c[2]) * k];
+}
+
 export type ProbeMode = { kind: 'probe'; size: number } | { kind: 'procedural'; size: number };
 
 export const PROCEDURAL_SIZE = 32;
