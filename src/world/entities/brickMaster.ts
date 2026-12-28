@@ -6,10 +6,14 @@
 import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import type { Scene } from '@babylonjs/core/scene';
 import { STUD_DIAMETER, STUD_HEIGHT, brickSize, studSpots, type BrickState } from '../../../shared/bricks';
+import { asMaster, countedInstance } from './instances';
+import { disposeOwnMaterial } from './materials';
+import { sharedMesh } from './parts';
 import { createArch, createCurvedSlope, createDome, createInvertedSlope, createQuarter, createSlope } from './brickShapes';
 
 const masters = new WeakMap<Scene, Map<string, Mesh>>();
@@ -103,21 +107,37 @@ export function getBrickMaster(scene: Scene, st: BrickState, appearance: string,
     masters.set(scene, map);
     scene.onDisposeObservable.addOnce(() => masters.delete(scene));
   }
-  const key = `${st.kind}|${st.w}|${st.d}|${st.studs ? 1 : 0}|${appearance}`;
+  const shape = `${st.kind}|${st.w}|${st.d}|${st.studs ? 1 : 0}`;
+  const key = `${shape}|${appearance}`;
   const found = map.get(key);
   if (found && !found.isDisposed()) {
     // Das Material gehört dem Master; ist es verloren gegangen (z. B. entsorgt), neu erzeugen.
     if (!found.material || !scene.materials.includes(found.material)) found.material = makeMaterial();
     return found;
   }
-  const master = buildMergedBrick(scene, st);
-  master.name = `brick.master.${key.slice(0, 40)}`;
+  // Andere Farben derselben Gestalt teilen sich die Geometrie.
+  const master = asMaster(sharedMesh(scene, `brick|${shape}`, () => buildMergedBrick(scene, st)), `brick.master.${key.slice(0, 40)}`);
   master.material = makeMaterial();
-  master.isVisible = false;
-  master.isPickable = false;
-  master.receiveShadows = true;
   map.set(key, master);
   return master;
+}
+
+/** So lange bleibt ein Master ohne Instanzen noch stehen (blinkende Steine bauen ihn sonst bei jedem Wechsel neu). */
+export const BRICK_MASTER_IDLE_MS = 2000;
+
+/** Neuer Stein als Instanz seines Masters. Braucht ihn niemand mehr, wird der Master samt Material kurz darauf freigegeben. */
+export function createBrickInstance(scene: Scene, st: BrickState, appearance: string, makeMaterial: () => PBRMaterial): InstancedMesh {
+  const master = getBrickMaster(scene, st, appearance, makeMaterial);
+  return countedInstance(master, 'brick', () => setTimeout(() => releaseIdleMaster(scene, master), BRICK_MASTER_IDLE_MS));
+}
+
+function releaseIdleMaster(scene: Scene, master: Mesh): void {
+  if (scene.isDisposed || master.isDisposed() || master.instances.length > 0) return;
+  const map = masters.get(scene);
+  for (const [key, mesh] of map ?? []) if (mesh === master) map?.delete(key);
+  const { material } = master;
+  master.dispose(false, false);
+  if (material) disposeOwnMaterial(material);
 }
 
 /** Anzahl der Master (für Tests und Diagnose). */

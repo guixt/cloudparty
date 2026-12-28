@@ -15,6 +15,7 @@ import { Plane } from '@babylonjs/core/Maths/math.plane';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { GameContext } from '../../core/context';
+import { HighlightProxies } from '../../world/highlightProxy';
 import { FULL_TRANSIENT_CAMERA_PREFIX, TRANSIENT_CAMERA_PREFIX } from '../../engine/environment/post/transient';
 
 export const VIEW_NAMES = ['front', 'back', 'left', 'right', 'top', 'iso'] as const;
@@ -301,28 +302,18 @@ async function stitch(a: string, b: string, width: number, height: number): Prom
   }
 }
 
-/** Markiert die Meshes der Objekte farbig und gibt eine Funktion zurück, die alles zurücksetzt. */
-function highlightEntities(ctx: Pick<GameContext, 'entityNodes'>, ids: readonly string[]): () => void {
-  const saved: Array<{ mesh: AbstractMesh; overlay: boolean; color: Color3; alpha: number }> = [];
-  for (const id of ids.slice(0, 400)) {
+/**
+ * Markiert die Meshes der Objekte farbig und gibt eine Funktion zurück, die alles zurücksetzt. Über Hilfs-Meshes statt
+ * `renderOverlay`: das wirkt bei Instanzen nicht, und sein Shader ist bei der ersten Aufnahme noch nicht übersetzt.
+ */
+function highlightEntities(ctx: Pick<GameContext, 'scene' | 'entityNodes'>, ids: readonly string[]): () => void {
+  const sources = ids.slice(0, 400).flatMap((id) => {
     const node = ctx.entityNodes?.get(id);
-    if (!node) continue;
-    const meshes = [...node.getChildMeshes(false)] as AbstractMesh[];
-    if (typeof (node as AbstractMesh).getTotalVertices === 'function') meshes.push(node as AbstractMesh);
-    for (const mesh of meshes) {
-      saved.push({ mesh, overlay: mesh.renderOverlay, color: mesh.overlayColor, alpha: mesh.overlayAlpha });
-      mesh.renderOverlay = true;
-      mesh.overlayColor = new Color3(1, 0.15, 0.75);
-      mesh.overlayAlpha = 0.4;
-    }
-  }
-  return () => {
-    for (const s of saved) {
-      s.mesh.renderOverlay = s.overlay;
-      s.mesh.overlayColor = s.color;
-      s.mesh.overlayAlpha = s.alpha;
-    }
-  };
+    return node ? meshesOf(node) : [];
+  });
+  if (sources.length === 0) return () => {};
+  const proxies = new HighlightProxies(ctx.scene, sources, { color: new Color3(1, 0.15, 0.75), alpha: 0.4 });
+  return () => proxies.dispose();
 }
 
 function meshesOf(node: TransformNode): AbstractMesh[] {

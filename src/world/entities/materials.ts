@@ -274,8 +274,13 @@ export function isPooledMaterial(mat: Material): boolean {
 /**
  * Aktualisiert alle Hauptmaterialien unterhalb von `root`. Gehört ein Material nur dieser Entity, wird es in place geändert
  * (Farbanimationen bleiben billig); ein geteiltes bleibt unberührt, und nur die Meshes dieser Entity wechseln.
+ * `assign` setzt ein neues Material auf ein Mesh (Instanzen können das nicht selbst, sie werden ausgetauscht).
  */
-export function updateMainMaterials(root: Node, spec: MaterialSpec | undefined): void {
+export function updateMainMaterials(
+  root: Node,
+  spec: MaterialSpec | undefined,
+  assign: (mesh: AbstractMesh, mat: PBRMaterial) => void = (mesh, mat) => void (mesh.material = mat),
+): void {
   const users = new Map<PBRMaterial, AbstractMesh[]>();
   for (const mesh of root.getChildMeshes(false) as AbstractMesh[]) {
     const mat = mesh.material;
@@ -307,7 +312,7 @@ export function updateMainMaterials(root: Node, spec: MaterialSpec | undefined):
     }
     const next = hit ?? createEntry(mat.getScene(), key, mat.name, spec, base);
     attach(pool, next, root);
-    for (const mesh of meshes) mesh.material = next.mat;
+    for (const mesh of meshes) assign(mesh, next.mat);
     if (owned) detach(pool, entry, root);
   }
 }

@@ -42,6 +42,11 @@ export function classifyChange(prev: EntitySpec, next: EntitySpec, relevantState
   };
 }
 
+/** Betrifft die Änderung Felder, die (neben dem Material) über Instanz oder echtes Mesh entscheiden? Bewusst nur ein Referenzvergleich. */
+export function affectsInstancing(prev: EntitySpec, next: EntitySpec): boolean {
+  return prev.physics !== next.physics || prev.script !== next.script || prev.graph !== next.graph || prev.media !== next.media;
+}
+
 /** Kein sichtbarer Unterschied für die Darstellung (z. B. nur physics/script/media). */
 export function isNoop(c: ChangeClass): boolean {
   return !c.rebuild && !c.transform && !c.material;

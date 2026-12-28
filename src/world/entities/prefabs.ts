@@ -22,7 +22,8 @@ import { IDENTITY_TRANSFORM, newEntityId, type EntitySpec, type MaterialSpec, ty
 import type { GameContext } from '../../core/context';
 import { acquireMainMaterial, createFixedMaterial, createMainMaterial, lightColor, updateMainMaterials, type MaterialBase } from './materials';
 import { buildModel } from './model';
-import { getBrickMaster } from './brickMaster';
+import { createBrickInstance } from './brickMaster';
+import { buildPrimitive, updatePrimitive } from './instances';
 import { BRICK_REF, STUD, STUD_DIAMETER, STUD_HEIGHT, brickSize, brickState, studSpots } from '../../../shared/bricks';
 import { markBuildOnly, place, post, sharedMesh, slab } from './parts';
 import { FREEFORM_REF } from '../../../shared/freeform';
@@ -49,6 +50,8 @@ export interface PrefabDef {
   stateKeys?: readonly string[];
   /** Materialänderungen bauen den Knoten neu (nötig, wenn das Material mit anderen geteilt wird). */
   rebuildOnMaterial?: boolean;
+  /** Eigener Abgleich bei Material-, Physik- oder Skriptänderungen (statt Umfärben in place); true = Kind-Mesh ausgetauscht. */
+  update?(entity: EntitySpec, root: TransformNode, painted: boolean): boolean;
   /** Optionales Beispiel-Symbol (Emoji) für die Palette. */
   icon?: string;
 }
@@ -143,10 +146,11 @@ function mainMat(ctx: GameContext, entity: EntitySpec, root: TransformNode, colo
   return acquireMainMaterial(ctx.scene, root, 'main', entity.material, { color, ...extra });
 }
 
-function primitive(make: (ctx: GameContext) => Mesh, color: string): PrefabDef['build'] {
-  return (ctx, entity, root) => {
-    const mesh = sharedMesh(ctx.scene, entity.ref, () => make(ctx));
-    place(mesh, root, mainMat(ctx, entity, root, color, { roughness: 0.55 }));
+/** Grundform: gleiche Teile werden, wo möglich, als Instanzen gezeichnet (siehe instances.ts). */
+function primitive(make: (ctx: GameContext) => Mesh, color: string): Pick<PrefabDef, 'build' | 'update'> {
+  return {
+    build: (ctx, entity, root) => buildPrimitive(entity, root, () => make(ctx), mainMat(ctx, entity, root, color, { roughness: 0.55 })),
+    update: updatePrimitive,
   };
 }
 
@@ -165,7 +169,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#f2a93b' }, physics: solid },
-    build: primitive((c) => CreateBox('box', { size: 1 }, c.scene), '#f2a93b'),
+    ...primitive((c) => CreateBox('box', { size: 1 }, c.scene), '#f2a93b'),
   },
   {
     ref: 'EntitySpec.sphere',
@@ -175,7 +179,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#e25a5a' }, physics: solid },
-    build: primitive((c) => CreateSphere('sphere', { diameter: 1, segments: 32 }, c.scene), '#e25a5a'),
+    ...primitive((c) => CreateSphere('sphere', { diameter: 1, segments: 32 }, c.scene), '#e25a5a'),
   },
   {
     ref: 'EntitySpec.cylinder',
@@ -185,7 +189,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#4da3ff' }, physics: solid },
-    build: primitive((c) => CreateCylinder('cylinder', { diameter: 1, height: 1, tessellation: 40 }, c.scene), '#4da3ff'),
+    ...primitive((c) => CreateCylinder('cylinder', { diameter: 1, height: 1, tessellation: 40 }, c.scene), '#4da3ff'),
   },
   {
     ref: 'EntitySpec.cone',
@@ -195,7 +199,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#8e6bd8' }, physics: solid },
-    build: primitive((c) => CreateCylinder('cone', { diameterTop: 0, diameterBottom: 1, height: 1, tessellation: 40 }, c.scene), '#8e6bd8'),
+    ...primitive((c) => CreateCylinder('cone', { diameterTop: 0, diameterBottom: 1, height: 1, tessellation: 40 }, c.scene), '#8e6bd8'),
   },
   {
     ref: 'EntitySpec.plane',
@@ -205,7 +209,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.025,
     stateKeys: [],
     defaults: { material: { color: '#5cbf6a' }, physics: solid, transform: { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [3, 1, 3] } },
-    build: primitive((c) => CreateBox('plane', { width: 1, height: 0.05, depth: 1 }, c.scene), '#5cbf6a'),
+    ...primitive((c) => CreateBox('plane', { width: 1, height: 0.05, depth: 1 }, c.scene), '#5cbf6a'),
   },
   {
     ref: 'EntitySpec.torus',
@@ -215,7 +219,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.15,
     stateKeys: [],
     defaults: { material: { color: '#f06eaa' }, physics: solid },
-    build: primitive((c) => CreateTorus('torus', { diameter: 1, thickness: 0.3, tessellation: 48 }, c.scene), '#f06eaa'),
+    ...primitive((c) => CreateTorus('torus', { diameter: 1, thickness: 0.3, tessellation: 48 }, c.scene), '#f06eaa'),
   },
   {
     ref: 'EntitySpec.avatar-spawn',
@@ -448,10 +452,9 @@ const BUILTIN: PrefabDef[] = [
       }
       // Alle Steine gleicher Gestalt und gleichen Aussehens teilen sich eine Geometrie (Körper + Noppen in EINEM Mesh)
       // und ein Material: Hardware-Instanzen statt hunderter einzelner Meshes.
-      const master = getBrickMaster(ctx.scene, st, JSON.stringify(entity.material ?? null), () =>
+      const instance = createBrickInstance(ctx.scene, st, JSON.stringify(entity.material ?? null), () =>
         createMainMaterial(ctx.scene, 'main', entity.material, { color: '#d93a2f', roughness: 0.35 }),
       );
-      const instance = master.createInstance('brick');
       instance.parent = root;
     },
   },

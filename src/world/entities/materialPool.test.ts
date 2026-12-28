@@ -54,12 +54,13 @@ function setup() {
 }
 
 describe('Material-Pool', () => {
-  it('600 gleiche Würfel: ein Material, eine Geometrie, aber 600 echte Meshes', () => {
+  it('600 gleiche Würfel: ein Material, eine Geometrie, ein Master mit 600 Instanzen', () => {
     const t = setup();
     for (let i = 0; i < 600; i++) t.add(`w${i}`, i % 2 ? { color: '#ff0000', roughness: 0.4 } : { roughness: 0.4, color: '#ff0000' });
     expect(t.scene.materials).toHaveLength(1);
     expect(t.scene.geometries).toHaveLength(1);
-    expect(t.scene.meshes).toHaveLength(600);
+    expect(t.scene.meshes).toHaveLength(601);
+    expect(t.mesh('w0').isAnInstance).toBe(true);
     expect(t.mesh('w0').getBoundingInfo().boundingBox.maximum.x).toBeCloseTo(0.5);
     expect(t.mesh('w599').getBoundingInfo().boundingBox.maximum.x).toBeCloseTo(0.5);
     expect(t.mesh('w599').name).toBe('box');
