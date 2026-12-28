@@ -6,10 +6,12 @@
 import { useStore } from 'zustand';
 import type { GameContext, GameModule } from '../../core/context';
 import type { PanelProps } from '../../core/ui';
-import EditorWindow from './EditorWindow';
+import { lazyWindow } from '../../ui/lazy';
 import { graphLog } from './meta';
 import { closeGraph, graphUi, openGraph } from './ui';
 import './editor.css';
+
+const EditorWindow = lazyWindow(async () => (await import('./EditorWindow')).default, closeGraph);
 
 function tryOpen(ctx: GameContext, entityId: string): void {
   if (!ctx.store.getState().entities[entityId]) return;
