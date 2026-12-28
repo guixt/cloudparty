@@ -1,10 +1,12 @@
 /** KI-Werkzeuge (Schemas): Gekrümmte Flächen (Freiform): Bogenwand, Drehkörper, Kontrollpunkt-Fläche, Lamellenwand. Handler: src/ai/core/freeformTools.ts. */
 import type { AiToolDefinition } from './types';
+import { pathName } from './paths';
 import { vec3, quietProp } from './schemaParts';
 import { FREEFORM_LIMITS } from '../freeform/types';
 import { FREEFORM_MIN_WALL_HEIGHT } from '../freeform/sanitize';
 
-const material = {
+/** Kurzes Material-Schema der Freiform-Werkzeuge (auch shapes.ts). */
+export const freeformMaterial = {
   type: 'object',
   description: 'Material wie bei add_entity, z. B. {"preset":"holz"} oder {"color":"#b98a56","alpha":0.6}',
   properties: {
@@ -25,9 +27,11 @@ const cutSchema = {
   },
   required: ['shape', 'pos', 'size'],
 };
-const xz = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+export const xz = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+/** Punkt eines Grundriss-Pfades oder Umrisses. */
+export const outlinePoint = { type: 'object', properties: { p: xz, bulge: { type: 'number' } }, required: ['p'] };
 /** Schnitte direkt beim Anlegen (gleiches Format wie update_freeform). */
-const newCutsProps = {
+export const newCutsProps = {
   cuts: { type: 'array', maxItems: FREEFORM_LIMITS.maxCuts, items: cutSchema, description: 'Löcher (Subtraktion), pos relativ zu position; Format wie bei update_freeform' },
   cuts_in_world: { type: 'boolean', description: 'true = pos der cuts in Weltkoordinaten' },
 };
@@ -47,6 +51,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
           maxItems: FREEFORM_LIMITS.maxPoints,
           items: { type: 'object', properties: { p: xz, bulge: { type: 'number', description: 'Pfeilhöhe des Bogens zum nächsten Punkt in m, positiv = links' } }, required: ['p'] },
         },
+        path_name: pathName,
         height: wallHeight,
         height_end: wallHeight,
         thickness: { type: 'number', minimum: 0.05, maximum: 5 },
@@ -63,9 +68,9 @@ export const freeformToolDefs: AiToolDefinition[] = [
           },
         },
         name: { type: 'string', maxLength: 80 },
-        material,
+        material: freeformMaterial,
       },
-      required: ['path', 'height'],
+      required: ['height'],
     },
     mutates: true,
   },
@@ -83,7 +88,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         position: vec3,
         ...newCutsProps,
         name: { type: 'string', maxLength: 80 },
-        material,
+        material: freeformMaterial,
       },
       required: ['profile', 'position'],
     },
@@ -106,7 +111,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         position: vec3,
         ...newCutsProps,
         name: { type: 'string', maxLength: 80 },
-        material,
+        material: freeformMaterial,
       },
       required: ['grid', 'position'],
     },
@@ -126,7 +131,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         wave_length: { type: 'number', minimum: 0.2, maximum: 100 },
         y0: { type: 'number' },
         name: { type: 'string', maxLength: 80 },
-        material,
+        material: freeformMaterial,
       },
       required: ['from', 'to', 'height', 'amplitude', 'wave_length'],
     },
@@ -149,7 +154,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         position: vec3,
         ...newCutsProps,
         name: { type: 'string', maxLength: 80 },
-        material,
+        material: freeformMaterial,
       },
       required: ['shape', 'radius', 'position'],
     },
@@ -157,23 +162,23 @@ export const freeformToolDefs: AiToolDefinition[] = [
   },
   {
     name: 'get_freeform',
-    description: 'Liest die genauen Parameter einer Freiform (Objekt- oder Gruppen-id): lokaler state und bei Flächen zusätzlich die NURBS-Daten in Blender-Weltkoordinaten (Kontrollpunkte mit Gewicht, Ordnung, Knoten, ob Blender die Knotenart exakt kennt). Zum Nachbauen in Blender (z. B. per Blender-MCP) oder vor einer Änderung mit update_freeform.',
+    description: 'Liest die genauen Parameter einer Freiform (Objekt- oder Gruppen-id): lokaler state und bei Flächen zusätzlich die NURBS-Daten in Blender-Weltkoordinaten (Kontrollpunkte mit Gewicht, Ordnung, Knoten, ob Blender die Knotenart exakt kennt). Gilt für alle Arten (Wand, Drehkörper, Fläche, Extrusion, runder Quader, Rohr, Übergang). Zum Nachbauen in Blender (z. B. per Blender-MCP) oder vor einer Änderung mit update_freeform.',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     mutates: false,
   },
   {
     name: 'update_freeform',
     description:
-      'Ändert eine Freiform nachträglich (aus add_curved_wall/add_lathe/add_surface/add_wavy_wall). `id` = Objekt- oder Gruppen-id. `changes` = nur die Felder, die sich ändern. Schnitte (Türen, Fenster, Loch in Decke/Platte, z. B. Treppenöffnung: cuts mit box): `add_cuts` HÄNGT an die vorhandenen an (empfohlen), `changes.cuts` ERSETZT alle. Schnitt = {"shape":"box","pos":[x,y,z],"size":[Breite,Höhe,Tiefe],"rotY":0}; shape box|cylinder|sphere, pos = Mitte in m relativ zum Fußpunkt der Freiform (mit `cuts_in_world: true` in Weltkoordinaten), size in m (Zylinder: [Durchmesser, Höhe, Durchmesser]). Flächen-\`thickness\` wächst gegen die Vorderseiten-Normale (bei Platten nach unten). Beispiele: add_cuts [{"shape":"box","pos":[1,1.5,0],"size":[1.2,1.2,1]}]; changes {"height":4}. Lage/Farbe/Name: update_entity.',
+      'Ändert eine Freiform nachträglich (jedes Objekt der Freiform-Werkzeuge, auch add_extrude/add_rounded_box/add_tube/add_loft). `id` = Objekt- oder Gruppen-id. `changes` = nur die Felder, die sich ändern. Schnitte (Türen, Fenster, Loch in Decke/Platte, z. B. Treppenöffnung: cuts mit box): `add_cuts` HÄNGT an die vorhandenen an (empfohlen), `changes.cuts` ERSETZT alle. Schnitt = {"shape":"box","pos":[x,y,z],"size":[Breite,Höhe,Tiefe],"rotY":0}; shape box|cylinder|sphere, pos = Mitte in m relativ zum Fußpunkt der Freiform (mit `cuts_in_world: true` in Weltkoordinaten), size in m (Zylinder: [Durchmesser, Höhe, Durchmesser]). Flächen-\`thickness\` wächst gegen die Vorderseiten-Normale (bei Platten nach unten). Beispiele: add_cuts [{"shape":"box","pos":[1,1.5,0],"size":[1.2,1.2,1]}]; changes {"height":4}. Lage/Farbe/Name: update_entity.',
     input_schema: {
       type: 'object',
       properties: {
         id: { type: 'string' },
         changes: {
           type: 'object',
-          description: 'Nur geänderte Felder. Wand: path, height, heightEnd, thickness, y0, closedPath, wave. Drehkörper: profile, sweepDeg, startDeg, ellipse. Fläche: grid, degree, degreeV, weights, knotsU, knotsV, thickness. Alle: cuts.',
+          description: 'Nur geänderte Felder. Wand: path, height, heightEnd, thickness, y0, closedPath, wave. Drehkörper: profile, sweepDeg, startDeg, ellipse. Fläche: grid, degree, degreeV, weights, knotsU, knotsV, thickness. Extrusion: outline, holes, height, y0, bevel. Runder Quader: size, radius. Rohr: path, radius, radiusEnd, inner, closed, smooth, sides. Übergang: sections, smooth, caps, sides. Alle: cuts.',
           properties: {
-            path: { type: 'array', maxItems: FREEFORM_LIMITS.maxPoints, items: { type: 'object', properties: { p: xz, bulge: { type: 'number' } }, required: ['p'] }, description: '{p:[x,z], bulge?}' },
+            path: { type: 'array', maxItems: FREEFORM_LIMITS.maxPoints, items: { anyOf: [outlinePoint, vec3] }, description: 'Wand: {p:[x,z], bulge?}; Rohr: [x,y,z]' },
             height: { type: 'number' },
             heightEnd: { type: 'number' },
             thickness: { type: 'number' },
@@ -190,6 +195,18 @@ export const freeformToolDefs: AiToolDefinition[] = [
             weights: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
             knotsU: { type: 'array', items: { type: 'number' } },
             knotsV: { type: 'array', items: { type: 'number' } },
+            outline: { type: 'array', maxItems: FREEFORM_LIMITS.maxPoints, items: outlinePoint },
+            holes: { type: 'array', maxItems: FREEFORM_LIMITS.maxHoles, items: { type: 'array', items: outlinePoint } },
+            bevel: { type: 'number' },
+            size: { ...vec3, description: '[Breite, Höhe, Tiefe]' },
+            radius: { type: 'number' },
+            radiusEnd: { type: 'number' },
+            inner: { type: 'number' },
+            closed: { type: 'boolean' },
+            smooth: { type: 'boolean' },
+            caps: { type: 'boolean' },
+            sides: { type: 'integer' },
+            sections: { type: 'array', maxItems: FREEFORM_LIMITS.maxSections, items: { type: 'object' }, description: 'ERSETZT alle; Format wie add_loft' },
             cuts: { type: 'array', maxItems: FREEFORM_LIMITS.maxCuts, items: cutSchema, description: 'ERSETZT alle; hinzufügen: add_cuts' },
           },
         },

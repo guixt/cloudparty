@@ -1,14 +1,17 @@
 /**
- * KI-Werkzeuge für gekrümmte Flächen (Freiform): add_curved_wall, add_lathe, add_surface, add_wavy_wall, update_freeform.
+ * KI-Werkzeuge für gekrümmte Flächen (Freiform): add_curved_wall, add_lathe, add_surface, add_wavy_wall, add_nurbs_shape, get_freeform, update_freeform (die letzten beiden gelten auch für die Formen aus shapeTools.ts).
  * Jede Freiform ist ein Objekt (ref EntitySpec.freeform) mit Parametern im `state`; das Netz entsteht im Client.
  */
 import { AI_LIMITS } from '../../../shared/aiTools';
-import { FREEFORM_LIMITS, FREEFORM_REF, NURBS_SHAPES, freeformBounds, nurbsShape, sanitizeFreeformState, type NurbsShape, type PatchParams, type CutOp, type FreeformState, type PathPoint, type Vec2, type Vec3 as FVec3 } from '../../../shared/freeform';
+import { SHAPE_MIN } from '../../../shared/aiTools/shapes';
+import { FREEFORM_LIMITS, FREEFORM_REF, NURBS_SHAPES, freeformBounds, nurbsShape, sanitizeFreeformState, type NurbsShape, type PatchParams, type CutOp, type FreeformKind, type FreeformState, type LoftSection, type PathPoint, type Vec2, type Vec3 as FVec3 } from '../../../shared/freeform';
 import { FREEFORM_MIN_WALL_HEIGHT } from '../../../shared/freeform/sanitize';
 import { newEntityId, type EntitySpec, type Vec3 } from '../../../shared/types';
 import { describeOpening, nameOpenings, openingsOfGroup, saveOpenings, type OpeningInfo } from './anchors';
 import { rotateVec } from './buildGeometry';
 import { applyCommon, coord, fail, int, isObj, num, obj, ok, opts, reserveEntities, resolveTargets, str, type Handler, type RunCounters, type ToolContext } from './tools';
+import { oneOf, vec } from './validate';
+import { centerline } from './pathTools';
 import { registerHandlers } from './registry';
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -18,7 +21,7 @@ const MAX_C = AI_LIMITS.maxCoordinate;
 const MIN_WALL_HEIGHT = FREEFORM_MIN_WALL_HEIGHT;
 
 /** Prüft einen Freiform-State; Fehler der Geometrie werden zu verständlichen Werkzeugfehlern. */
-function checked(state: unknown): FreeformState {
+export function checked(state: unknown): FreeformState {
   try {
     return sanitizeFreeformState(state);
   } catch (error) {
@@ -27,7 +30,7 @@ function checked(state: unknown): FreeformState {
   }
 }
 
-function boundsText(state: FreeformState, pos: Vec3): string {
+export function boundsText(state: FreeformState, pos: Vec3): string {
   try {
     const b = freeformBounds(state);
     const mn = [0, 1, 2].map((i) => round(b.min[i] + pos[i]));
@@ -43,11 +46,11 @@ function xz(v: unknown, label: string): Vec2 {
   return [num(v[0], `${label}[0]`, -MAX_C, MAX_C), num(v[1], `${label}[1]`, -MAX_C, MAX_C)];
 }
 
-function nameOf(input: Record<string, unknown>, fallback: string): string {
+export function nameOf(input: Record<string, unknown>, fallback: string): string {
   return input.name === undefined ? fallback : str(input.name, 'name', 80, true) || fallback;
 }
 
-function makeFreeform(input: Record<string, unknown>, pos: Vec3, state: FreeformState, name: string, group?: { id: string; name: string }): EntitySpec {
+export function makeFreeform(input: Record<string, unknown>, pos: Vec3, state: FreeformState, name: string, group?: { id: string; name: string }): EntitySpec {
   const base: EntitySpec = { id: newEntityId(), ref: FREEFORM_REF, transform: { pos, rot: [0, 0, 0, 1], scale: [1, 1, 1] }, state: state as unknown as Record<string, unknown> };
   const common: Record<string, unknown> = {};
   for (const key of ['material', 'physics'] as const) if (input[key] !== undefined) common[key] = input[key];
@@ -121,8 +124,8 @@ function pointAt(segs: Seg[], t: number): { p: Vec2; u: Vec2 } {
 const PATH_EXAMPLE = '[{"p":[0,0],"bulge":1.5},{"p":[6,0]}]';
 
 /** Pfad lesen: {p:[x,z], bulge?} oder einfache Paare [x, z] (werden umgewandelt). */
-function parsePath(raw: unknown, label: string): PathPoint[] {
-  if (!Array.isArray(raw) || raw.length < 2) return fail(`${label} braucht mindestens 2 Punkte, z. B. ${PATH_EXAMPLE} oder [[0,0],[6,0]].`);
+export function parsePath(raw: unknown, label: string, min = 2): PathPoint[] {
+  if (!Array.isArray(raw) || raw.length < min) return fail(`${label} braucht mindestens ${min} Punkte, z. B. ${PATH_EXAMPLE} oder [[0,0],[6,0]${min > 2 ? ',[6,3]' : ''}].`);
   if (raw.length > FREEFORM_LIMITS.maxPoints) return fail(`${label}: höchstens ${FREEFORM_LIMITS.maxPoints} Punkte (angegeben: ${raw.length}).`);
   return raw.map((q, i) => {
     if (Array.isArray(q)) return { p: xz(q, `${label}[${i}]`) };
@@ -131,6 +134,42 @@ function parsePath(raw: unknown, label: string): PathPoint[] {
     if (q.bulge !== undefined) point.bulge = num(q.bulge, `${label}[${i}].bulge`, -FREEFORM_LIMITS.maxSize, FREEFORM_LIMITS.maxSize);
     return point;
   });
+}
+
+/** Umriss lesen; ein am Ende wiederholter erster Punkt entfällt. */
+export function parseOutline(raw: unknown, label: string): PathPoint[] {
+  const pts = parsePath(raw, label, 3);
+  const [a, b] = [pts[0].p, pts[pts.length - 1].p];
+  if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) pts.pop();
+  return pts.length < 3 ? fail(`${label} braucht mindestens 3 verschiedene Punkte.`) : pts;
+}
+
+/** Querschnitt eines Übergangs lesen (ohne `at`, das je nach Werkzeug lokal oder in Weltkoordinaten steht). */
+export function parseSection(raw: unknown, i: number): Omit<LoftSection, 'at'> {
+  const at = `sections[${i}]`;
+  if (!isObj(raw)) return fail(`${at} muss ein Objekt sein, z. B. {"at":[0,0,0],"shape":"circle","size":[0.4,0.4]}.`);
+  const out: Omit<LoftSection, 'at'> = { shape: oneOf(raw.shape, `${at}.shape`, ['circle', 'rect', 'points'] as const) };
+  const pair = (v: unknown, label: string, min: number): Vec2 => {
+    if (!Array.isArray(v) || v.length !== 2) return fail(`${label} muss aus 2 Zahlen [x, z] bestehen.`);
+    return [num(v[0], `${label}[0]`, min, FREEFORM_LIMITS.maxSize), num(v[1], `${label}[1]`, min, FREEFORM_LIMITS.maxSize)];
+  };
+  if (out.shape === 'points') {
+    const pts = raw.points;
+    if (!Array.isArray(pts) || pts.length < 3 || pts.length > FREEFORM_LIMITS.maxPoints) return fail(`${at}.points braucht 3 bis ${FREEFORM_LIMITS.maxPoints} Punkte [x, z].`);
+    out.points = pts.map((q, k) => pair(q, `${at}.points[${k}]`, -FREEFORM_LIMITS.maxSize));
+  } else {
+    if (raw.size === undefined) fail(`${at}.size fehlt ([Breite x, Tiefe z] in m).`);
+    out.size = pair(raw.size, `${at}.size`, 0.001);
+    if (out.shape === 'rect' && raw.corner !== undefined) out.corner = num(raw.corner, `${at}.corner`, 0, FREEFORM_LIMITS.maxSize);
+  }
+  if (raw.rotY !== undefined) out.rotY = num(raw.rotY, `${at}.rotY`, -360, 360);
+  return out;
+}
+
+/** Hohlrohr: der Innenradius muss überall kleiner als der Außenradius sein. */
+export function checkTubeInner(t: Record<string, unknown>): void {
+  const [inner, radius] = [t.inner as number | undefined, t.radius as number];
+  if (inner && inner >= Math.min(radius, (t.radiusEnd as number | undefined) ?? radius)) fail(`inner (${inner}) muss kleiner sein als der Außenradius des Rohrs, auch am Ende.`);
 }
 
 /** Catmull-Rom-Spline (uniform) durch die Punkte als dichte gerade Stücke; höchstens maxPoints Punkte, bulge entfällt. */
@@ -162,7 +201,7 @@ export function smoothPath(path: PathPoint[], closed: boolean): PathPoint[] {
 }
 
 /** Schnitte für ein neues Objekt lesen (`cuts`; mit `cuts_in_world` relativ zu `pos`, das Objekt ist noch ungedreht). */
-function newCuts(input: Record<string, unknown>, pos: Vec3): unknown[] | undefined {
+export function newCuts(input: Record<string, unknown>, pos: Vec3): unknown[] | undefined {
   if (input.cuts === undefined) return undefined;
   if (!Array.isArray(input.cuts)) return fail('cuts muss eine Liste von Schnitten sein, z. B. [{"shape":"box","pos":[2,0,3],"size":[1.2,1,2.8]}].');
   if (input.cuts.length > FREEFORM_LIMITS.maxCuts) return fail(`cuts: höchstens ${FREEFORM_LIMITS.maxCuts} Schnitte (angegeben: ${input.cuts.length}).`);
@@ -185,18 +224,32 @@ function cutToLocal(cut: unknown, e: EntitySpec): unknown {
   return { ...cut, pos: local };
 }
 
+/** Änderbare Felder je Art (update_freeform); `cuts` geht bei allen. */
+const FIELDS: Record<FreeformKind, readonly string[]> = {
+  sweep: ['path', 'height', 'heightEnd', 'thickness', 'y0', 'closedPath', 'wave', 'segments'],
+  lathe: ['profile', 'sweepDeg', 'startDeg', 'ellipse', 'segments'],
+  patch: ['grid', 'degree', 'degreeV', 'weights', 'knotsU', 'knotsV', 'thickness', 'subdivisions'],
+  extrude: ['outline', 'holes', 'height', 'y0', 'bevel', 'bevelSegments', 'segments'],
+  rbox: ['size', 'radius', 'segments'],
+  tube: ['path', 'radius', 'radiusEnd', 'inner', 'closed', 'smooth', 'sides', 'segments'],
+  loft: ['sections', 'smooth', 'caps', 'sides'],
+};
+const kindOf = (e: EntitySpec) => (e.state as { kind: FreeformKind }).kind;
+const fieldsOf = (kind: FreeformKind) => ['kind', 'cuts', ...(FIELDS[kind] ?? [])];
+
 export const freeformHandlers: Record<string, Handler> = registerHandlers({
   async add_curved_wall(input, ctx: ToolContext, counters: RunCounters) {
-    const rawPath = parsePath(input.path, 'path');
+    const line = input.path_name === undefined ? undefined : centerline(input, ctx);
+    const rawPath = line?.path ?? parsePath(input.path, 'path');
     const height = num(input.height, 'height', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
     const heightEnd = input.height_end === undefined ? undefined : num(input.height_end, 'height_end', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
     const thickness = input.thickness === undefined ? 0.3 : num(input.thickness, 'thickness', AI_LIMITS.minSize, 5);
     const y0 = input.y0 === undefined ? 0 : num(input.y0, 'y0', -MAX_C, MAX_C);
     if (input.closed !== undefined && typeof input.closed !== 'boolean') fail('closed muss true oder false sein.');
-    const closed = input.closed === true;
+    const closed = line?.closed ?? input.closed === true;
     if (closed && rawPath.length < 3) fail('Ein geschlossener Pfad braucht mindestens 3 Punkte.');
     if (input.smooth !== undefined && typeof input.smooth !== 'boolean') fail('smooth muss true oder false sein.');
-    const smooth = input.smooth === true;
+    const smooth = input.smooth === true && !line; // gespeicherte Linien sind schon geglättet
     const path = smooth ? smoothPath(rawPath, closed) : rawPath;
     const rawOpenings = input.openings === undefined ? [] : input.openings;
     if (!Array.isArray(rawOpenings)) fail('openings muss eine Liste sein.');
@@ -387,25 +440,30 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
       if (state.kind === 'patch') item.blender = blenderNurbs(state, (p) => blender(toWorld(p)));
       return item;
     });
-    return ok(`<freiform_daten>\n${JSON.stringify(out)}\n</freiform_daten>\nKoordinaten in state sind lokal (Babylon, y oben). "blender" enthält dieselbe Fläche in Blender-Weltkoordinaten (x = −x, y = −z, z = y): points[v][u] = [x, y, z, w], order = Grad + 1, knots wie in Cloudparty; knot_mode sagt, ob Blender die Knoten exakt kennt (endpoint oder bezier) oder nicht (dann besser das Netz der .glb nutzen).`, `${forms.length} Freiform(en) gelesen`, false);
+    return ok(`<freiform_daten>\n${JSON.stringify(out)}\n</freiform_daten>\nKoordinaten in state sind lokal (Babylon, y oben). "blender" gibt es nur bei Flächen (kind patch) und enthält dieselbe Fläche in Blender-Weltkoordinaten (x = −x, y = −z, z = y): points[v][u] = [x, y, z, w], order = Grad + 1, knots wie in Cloudparty; knot_mode sagt, ob Blender die Knoten exakt kennt (endpoint oder bezier) oder nicht (dann besser das Netz der .glb nutzen).`, `${forms.length} Freiform(en) gelesen`, false);
   },
 
   update_freeform(input, ctx) {
     const { targets, isGroup } = resolveTargets(ctx, input.id);
-    const changes = input.changes === undefined ? {} : obj(input.changes, 'changes');
+    const changes: Record<string, unknown> = input.changes === undefined ? {} : { ...obj(input.changes, 'changes') };
     const addCuts = input.add_cuts === undefined ? [] : Array.isArray(input.add_cuts) ? (input.add_cuts as unknown[]) : fail('add_cuts muss eine Liste von Schnitten sein, z. B. [{"shape":"box","pos":[1,1.5,0],"size":[1.2,1.2,1]}].');
     if (Object.keys(changes).length === 0 && addCuts.length === 0) fail('update_freeform: nichts zu ändern. Gib changes (Felder wie height, path …) oder add_cuts (neue Schnitte) an.');
     const inWorld = input.cuts_in_world === true;
     const forms = targets.filter((e) => e.ref === FREEFORM_REF && e.state);
-    if (forms.length === 0) fail(isGroup ? 'Die Gruppe enthält keine Freiform (nur Objekte aus add_curved_wall, add_lathe, add_surface, add_wavy_wall).' : 'Das Objekt ist keine Freiform. Nutze update_entity.');
+    if (forms.length === 0) fail(isGroup ? 'Die Gruppe enthält keine Freiform (nur Objekte aus add_curved_wall, add_wavy_wall, add_lathe, add_surface, add_nurbs_shape, add_extrude, add_rounded_box, add_tube, add_loft).' : 'Das Objekt ist keine Freiform. Nutze update_entity.');
     if (changes.kind !== undefined) {
       for (const e of forms) if (changes.kind !== (e.state as { kind?: unknown }).kind) fail('Die Art der Freiform (kind) lässt sich nicht ändern; lege ein neues Objekt an.');
     }
-    for (const key of ['path', 'profile', 'grid', 'cuts']) {
+    // Felder, die zu keiner Art passen, melden statt still zu verwerfen; in gemischten Gruppen gilt jedes Feld nur für passende Arten.
+    const known = new Set(forms.flatMap((e) => fieldsOf(kindOf(e))));
+    const foreign = Object.keys(changes).filter((k) => !known.has(k));
+    if (foreign.length > 0) fail(`changes: ${foreign.join(', ')} gibt es bei ${[...new Set(forms.map(kindOf))].join(', ')} nicht. Erlaubt: ${[...known].filter((k) => k !== 'kind').join(', ')}.`);
+    const maxItems: Record<string, number> = { cuts: FREEFORM_LIMITS.maxCuts, grid: FREEFORM_LIMITS.maxGrid, holes: FREEFORM_LIMITS.maxHoles, sections: FREEFORM_LIMITS.maxSections };
+    for (const key of ['path', 'profile', 'grid', 'outline', 'holes', 'sections', 'cuts']) {
       const v = changes[key];
       if (v === undefined) continue;
       if (!Array.isArray(v)) fail(`changes.${key} muss eine Liste sein.`);
-      const max = key === 'cuts' ? FREEFORM_LIMITS.maxCuts : key === 'grid' ? FREEFORM_LIMITS.maxGrid : FREEFORM_LIMITS.maxPoints;
+      const max = maxItems[key] ?? FREEFORM_LIMITS.maxPoints;
       if ((v as unknown[]).length > max) fail(`changes.${key}: höchstens ${max} Einträge (angegeben: ${(v as unknown[]).length}).`);
     }
     const ranges: Record<string, [number, number]> = {
@@ -418,11 +476,27 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
       ellipse: [0.1, 10],
       degree: [1, 3],
       degreeV: [1, 3],
+      bevel: [0, FREEFORM_LIMITS.maxSize],
+      radius: [0, FREEFORM_LIMITS.maxSize],
+      radiusEnd: [0, FREEFORM_LIMITS.maxSize],
+      inner: [0, FREEFORM_LIMITS.maxSize],
+      sides: [3, FREEFORM_LIMITS.maxSides],
     };
     for (const [key, [lo, hi]] of Object.entries(ranges)) if (changes[key] !== undefined) num(changes[key], `changes.${key}`, lo, hi);
+    if (changes.outline !== undefined) changes.outline = parseOutline(changes.outline, 'changes.outline');
+    if (changes.holes !== undefined) changes.holes = (changes.holes as unknown[]).map((h, i) => parseOutline(h, `changes.holes[${i}]`));
+    if (changes.sections !== undefined) changes.sections = (changes.sections as unknown[]).map((s, i) => ({ at: isObj(s) ? vec(s.at, `sections[${i}].at`, -FREEFORM_LIMITS.maxSize, FREEFORM_LIMITS.maxSize) : undefined, ...parseSection(s, i) }));
     // Erst alle prüfen, dann schreiben: bei einem Fehler bleibt die Welt unverändert.
-    const next = forms.map((e) => {
-      const merged: Record<string, unknown> = { ...(e.state as Record<string, unknown>), ...changes };
+    const fitting = (e: EntitySpec) => Object.entries(changes).filter(([k]) => fieldsOf(kindOf(e)).includes(k));
+    const next = forms.filter((e) => addCuts.length > 0 || fitting(e).length > 0).map((e) => {
+      const merged: Record<string, unknown> = { ...(e.state as Record<string, unknown>), ...Object.fromEntries(fitting(e)) };
+      // Endwerte, die nur dem Standard (= Anfangswert) entsprachen, folgen einer Änderung des Anfangswerts.
+      for (const [start, end] of [['height', 'heightEnd'], ['radius', 'radiusEnd']]) {
+        const old = e.state as Record<string, unknown>;
+        if (merged[start] !== old[start] && changes[end] === undefined && old[end] === old[start]) delete merged[end];
+      }
+      if (kindOf(e) === 'tube') checkTubeInner(merged);
+      if (kindOf(e) === 'rbox' && typeof merged.radius === 'number' && Array.isArray(merged.size)) merged.radius = Math.min(merged.radius, ...vec(merged.size, 'changes.size', SHAPE_MIN.boxSize, AI_LIMITS.maxSize).map((n) => n / 2));
       const toLocal = (c: unknown): unknown => (inWorld ? cutToLocal(c, e) : c);
       if (Array.isArray(changes.cuts)) merged.cuts = (changes.cuts as unknown[]).map(toLocal);
       if (addCuts.length > 0) merged.cuts = [...(Array.isArray(merged.cuts) ? (merged.cuts as unknown[]) : []), ...addCuts.map(toLocal)];
@@ -431,7 +505,7 @@ export const freeformHandlers: Record<string, Handler> = registerHandlers({
     for (const { e, state } of next) ctx.store.getState().updateEntity(e.id, { state: state as unknown as Record<string, unknown> }, opts);
     // Gespeicherte Öffnungen (add_curved_wall) passen nach einer Formänderung nicht mehr: verwerfen, damit fit_to_opening nicht mit alten Maßen arbeitet.
     const stale = addCuts.length > 0 || ['path', 'cuts', 'y0', 'thickness', 'height', 'heightEnd', 'closedPath'].some((k) => changes[k] !== undefined);
-    const groups = new Set(next.map((n) => n.e.group).filter((g): g is string => !!g && openingsOfGroup(ctx, g).length > 0));
+    const groups = new Set(next.filter((n) => n.state.kind === 'sweep').map((n) => n.e.group).filter((g): g is string => !!g && openingsOfGroup(ctx, g).length > 0));
     for (const g of groups) if (stale) saveOpenings(ctx, g, []);
     const note = stale && groups.size > 0 ? ' Die gespeicherten Öffnungen sind verworfen (die Form hat sich geändert); passe Tafeln mit update_entity an.' : '';
     const label = next[0].e.name || 'Freiform';

@@ -56,6 +56,7 @@ export function createMirrorManager(ctx: GameContext) {
     if (!m) return;
     mirrors.delete(id);
     if (m.mat.reflectionTexture === m.tex) m.mat.reflectionTexture = null;
+    if (m.mesh.metadata) delete (m.mesh.metadata as { cpMirror?: boolean }).cpMirror;
     try {
       m.tex.dispose();
     } catch {
@@ -76,7 +77,7 @@ export function createMirrorManager(ctx: GameContext) {
     if (!wanted || !node) return remove(id);
     const found = mainMesh(node);
     if (!found) return remove(id);
-    if (cur && cur.node === node && cur.mesh === found.mesh && cur.tex.getSize().width === size) return;
+    if (cur && cur.node === node && cur.mesh === found.mesh && cur.mat === found.mat && cur.tex.getSize().width === size) return;
     remove(id);
     try {
       const tex = new MirrorTexture(`mirror.${id}`, size, scene, true);

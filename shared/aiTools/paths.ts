@@ -18,7 +18,8 @@ const pathSchema = {
   description: 'Mittellinie: Punkte [x,z] oder {p:[x,z], bulge} (bulge = Pfeilhöhe zum nächsten Punkt, positiv = links)',
   items: { anyOf: [xz, { type: 'object', properties: { p: xz, bulge: { type: 'number' } }, required: ['p'] }] },
 };
-const pathName = { type: 'string', maxLength: 60, description: 'Name einer mit add_path_band gespeicherten Mittellinie (statt path)' };
+/** Benannte Linie statt `path` (auch für array, add_curved_wall, add_railing, add_colonnade). */
+export const pathName = { type: 'string', maxLength: 60, description: 'statt path: Name einer mit add_path_band gespeicherten Mittellinie oder Linie aus dem Bauplan (id oder Name)' };
 const material = {
   type: 'object',
   description: 'Material wie bei add_entity, z. B. {"preset":"stein"} oder {"color":"#8a8a80"}',

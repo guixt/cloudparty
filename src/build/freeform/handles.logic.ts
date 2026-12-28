@@ -2,14 +2,18 @@
  * Kontrollpunkt-Griffe für Freiformen: reine Logik ohne Babylon (Punkt <-> Weltpunkt, Ebenen-Schnitt,
  * neuer State aus Griffposition). Koordinaten des States sind lokal zur Entity (Ursprung am Boden).
  */
-import { sanitizeFreeformState, type FreeformState } from '../../../shared/freeform';
+import { sanitizeFreeformState, type FreeformState, type PathPoint } from '../../../shared/freeform';
 import type { Quat, Transform, Vec3 } from '../../../shared/types';
 
 /** Welcher Punkt des States ein Griff bearbeitet. */
 export type HandleRef =
   | { kind: 'sweep'; index: number }
   | { kind: 'lathe'; index: number }
-  | { kind: 'patch'; row: number; col: number };
+  | { kind: 'patch'; row: number; col: number }
+  /** Punkt des Umrisses, mit `hole` ein Punkt dieses Lochs. */
+  | { kind: 'extrude'; index: number; hole?: number }
+  | { kind: 'tube'; index: number }
+  | { kind: 'loft'; index: number };
 
 export interface HandleInfo {
   ref: HandleRef;
@@ -58,11 +62,13 @@ export type DragPlane = 'horizontal' | 'camera' | 'profile';
  * Ziehebene (Normale in Welt) durch den Griffpunkt:
  * - Sweep: immer horizontal (der Pfad liegt im Grundriss).
  * - Drehkörper: Ebene der Profilachse (enthält lokale X- und Y-Achse der Entity, Normale = lokale Z).
- * - Fläche: standardmäßig kamera-parallel; mit Shift horizontal.
+ * - Extrusion: Ebene des Umrisses (Normale = lokale Y; bei stehendem Objekt waagerecht, bei gekipptem mitgekippt).
+ * - Fläche, Rohr, Übergang: standardmäßig kamera-parallel; mit Shift horizontal.
  */
 export function dragPlaneNormal(state: FreeformState, t: Transform, cameraForward: Vec3, shift: boolean): { plane: DragPlane; normal: Vec3 } {
   if (state.kind === 'sweep') return { plane: 'horizontal', normal: [0, 1, 0] };
   if (state.kind === 'lathe') return { plane: 'profile', normal: rotateVec(t.rot, [0, 0, 1]) };
+  if (state.kind === 'extrude') return { plane: 'horizontal', normal: rotateVec(t.rot, [0, 1, 0]) };
   if (shift) return { plane: 'horizontal', normal: [0, 1, 0] };
   return { plane: 'camera', normal: cameraForward };
 }
@@ -73,7 +79,7 @@ export function snapTo(v: number, step: number): number {
 
 const round = (v: number) => Math.round(v * 1e6) / 1e6;
 
-/** Alle Griffe eines States (lokale Positionen). Sweep: Mitte der Wandhöhe; Drehkörper: auf der +X-Achse. */
+/** Alle Griffe eines States (lokale Positionen). Sweep: Mitte der Wandhöhe; Drehkörper: auf der +X-Achse; Extrusion: Oberkante; runder Quader: keine. */
 export function handlesOf(state: FreeformState): HandleInfo[] {
   switch (state.kind) {
     case 'sweep': {
@@ -87,8 +93,18 @@ export function handlesOf(state: FreeformState): HandleInfo[] {
       state.grid.forEach((row, r) => row.forEach((p, c) => out.push({ ref: { kind: 'patch', row: r, col: c }, local: [p[0], p[1], p[2]] })));
       return out;
     }
-    default:
-      return []; // Griffe der neueren Arten ergänzt die zuständige Einheit
+    case 'extrude': {
+      const y = (state.y0 ?? 0) + state.height;
+      const ring = (pts: PathPoint[], hole?: number) =>
+        pts.map((pt, index): HandleInfo => ({ ref: hole === undefined ? { kind: 'extrude', index } : { kind: 'extrude', index, hole }, local: [pt.p[0], y, pt.p[1]] }));
+      return [...ring(state.outline), ...(state.holes ?? []).flatMap((h, i) => ring(h, i))];
+    }
+    case 'tube':
+      return state.path.map((p, index) => ({ ref: { kind: 'tube', index }, local: [p[0], p[1], p[2]] }));
+    case 'loft':
+      return state.sections.map((s, index) => ({ ref: { kind: 'loft', index }, local: [s.at[0], s.at[1], s.at[2]] }));
+    case 'rbox':
+      return []; // Größe nur im Formular
   }
 }
 
@@ -112,6 +128,17 @@ export function applyHandle(state: FreeformState, ref: HandleRef, local: Vec3, s
     const row = next.grid[ref.row];
     if (!row || !row[ref.col]) return null;
     row[ref.col] = [x, y, z];
+  } else if (next.kind === 'extrude' && ref.kind === 'extrude') {
+    const pt = (ref.hole === undefined ? next.outline : next.holes?.[ref.hole])?.[ref.index];
+    if (!pt) return null;
+    pt.p = [x, z];
+  } else if (next.kind === 'tube' && ref.kind === 'tube') {
+    if (!next.path[ref.index]) return null;
+    next.path[ref.index] = [x, y, z];
+  } else if (next.kind === 'loft' && ref.kind === 'loft') {
+    const section = next.sections[ref.index];
+    if (!section) return null;
+    section.at = [x, y, z];
   } else return null;
   try {
     return sanitizeFreeformState(next);
