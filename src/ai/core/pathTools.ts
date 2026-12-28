@@ -8,6 +8,7 @@ import { FREEFORM_LIMITS, FREEFORM_REF, sanitizeFreeformState, type FreeformStat
 import { compactPath, offsetPath, OffsetError } from '../../../shared/freeform/offset';
 import { buildPolyline } from '../../../shared/freeform/path';
 import { newEntityId, type EntitySpec, type Vec3 } from '../../../shared/types';
+import { getSite } from '../../site/core/api';
 import { smoothPath } from './freeformTools';
 import { applyCommon, fail, isObj, num, obj, ok, opts, reserveEntities, str, type ToolContext } from './tools';
 import { registerHandlers } from './registry';
@@ -64,20 +65,30 @@ function bool(v: unknown, label: string): boolean | undefined {
   return v;
 }
 
-/** Mittellinie aus `path` oder `path_name` (gespeichert), optional geglättet. */
-function centerline(input: Record<string, unknown>, ctx: ToolContext): { path: PathPoint[]; closed: boolean } {
+/** Benannte Linie: gespeicherte Mittellinie, sonst Linie aus dem Bauplan (id vor Name). */
+function namedLine(ctx: ToolContext, name: string): SavedPath {
+  const saved = getSavedPath(ctx, name);
+  if (saved) return saved;
+  const { lines } = getSite(ctx);
+  const line = lines.find((l) => l.id === name) ?? lines.find((l) => l.name === name);
+  if (line) return line;
+  const known = [...Object.keys(savedPaths(ctx)), ...lines.map((l) => (l.name === l.id ? l.id : `${l.name} (${l.id})`))];
+  return fail(`Keine gespeicherte Mittellinie und keine Linie im Bauplan mit dem Namen „${name}“. ${known.length ? `Vorhanden: ${known.join(', ')}.` : 'Es gibt noch keine; add_path_band speichert sie unter seinem name.'}`);
+}
+
+/** Mittellinie aus `path` oder `path_name` (gespeichert oder aus dem Bauplan), optional geglättet. */
+export function centerline(input: Record<string, unknown>, ctx: ToolContext): { path: PathPoint[]; closed: boolean } {
   const closedIn = bool(input.closed, 'closed');
   const smooth = bool(input.smooth, 'smooth') === true;
   if (input.path_name !== undefined) {
     if (input.path !== undefined) fail('Gib entweder path oder path_name an, nicht beides.');
     const name = str(input.path_name, 'path_name', 60);
-    const saved = getSavedPath(ctx, name);
-    if (!saved) {
-      const known = Object.keys(savedPaths(ctx));
-      return fail(`Keine gespeicherte Mittellinie „${name}“. ${known.length ? `Vorhanden: ${known.join(', ')}.` : 'Es gibt noch keine; add_path_band speichert sie unter seinem name.'}`);
-    }
+    const line = namedLine(ctx, name);
+    const points = parsePath(line.path);
+    const isClosed = closedIn ?? line.closed === true;
+    if (isClosed && points.length < 3) fail(`„${name}“ hat nur ${points.length} Punkte; ein geschlossener Pfad braucht mindestens 3.`);
     // gespeicherte Linien sind schon geglättet; smooth gilt nur für neue Punkte
-    return { path: parsePath(saved.path), closed: closedIn ?? saved.closed === true };
+    return { path: points, closed: isClosed };
   }
   if (input.path === undefined) fail('path oder path_name fehlt.');
   const path = parsePath(input.path);

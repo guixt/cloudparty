@@ -1,5 +1,6 @@
 /** KI-Werkzeuge (Schemas): Gekrümmte Flächen (Freiform): Bogenwand, Drehkörper, Kontrollpunkt-Fläche, Lamellenwand. Handler: src/ai/core/freeformTools.ts. */
 import type { AiToolDefinition } from './types';
+import { pathName } from './paths';
 import { vec3, quietProp } from './schemaParts';
 import { FREEFORM_LIMITS } from '../freeform/types';
 import { FREEFORM_MIN_WALL_HEIGHT } from '../freeform/sanitize';
@@ -50,6 +51,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
           maxItems: FREEFORM_LIMITS.maxPoints,
           items: { type: 'object', properties: { p: xz, bulge: { type: 'number', description: 'Pfeilhöhe des Bogens zum nächsten Punkt in m, positiv = links' } }, required: ['p'] },
         },
+        path_name: pathName,
         height: wallHeight,
         height_end: wallHeight,
         thickness: { type: 'number', minimum: 0.05, maximum: 5 },
@@ -68,7 +70,7 @@ export const freeformToolDefs: AiToolDefinition[] = [
         name: { type: 'string', maxLength: 80 },
         material: freeformMaterial,
       },
-      required: ['path', 'height'],
+      required: ['height'],
     },
     mutates: true,
   },

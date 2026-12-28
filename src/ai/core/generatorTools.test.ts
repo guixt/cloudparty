@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FREEFORM_REF, buildFreeformMesh, sanitizeFreeformState } from '../../../shared/freeform';
+import { FREEFORM_REF, buildFreeformMesh, freeformBounds, sanitizeFreeformState } from '../../../shared/freeform';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
+import { rotateVec } from './buildGeometry';
 import { columnProfile, pathPolyline, planStair, pointsAlong, stairOpenings, stairStepCount } from './generatorGeometry';
 import { executeTool, type RunCounters, type ToolContext } from './tools';
 
@@ -136,10 +137,102 @@ describe('add_stair', () => {
     expect((decke.state as { cuts?: unknown[] }).cuts).toHaveLength(1);
   });
 
+  const box = (run: ReturnType<typeof setup>['run'], extra: Record<string, unknown>) => run('add_entity', { ref: 'EntitySpec.box', position: [0, 2.9, 0], scale: [8, 0.2, 6], ...extra });
+  const spiral = { type: 'spiral', position: [1, 0, 0], from_y: 0, to_y: 3 };
+
+  it('wandelt eine gedrehte Quader-Decke in eine Freiform um und schneidet sie', async () => {
+    const { run, all, store } = setup();
+    await box(run, { name: 'Decke', rotation_degrees: [0, 90, 0] });
+    const before = all().find((e) => e.name === 'Decke')!;
+    const r = await run('add_stair', spiral);
+    expect(r.ok && r.content).toContain('in eine Freiform umgewandelt');
+    expect(r.ok && r.content).not.toMatch(/↔ „Wendeltreppe/);
+    const e = store.getState().entities[before.id];
+    expect(e.ref).toBe(FREEFORM_REF);
+    expect(e.transform).toEqual({ ...before.transform, scale: [1, 1, 1] });
+    expect(e.physics).toEqual(before.physics);
+    expect(e.material).toMatchObject({ color: '#f2a93b', roughness: 0.55 });
+    expect(e.material?.uvScale).toBeUndefined();
+    const state = sanitizeFreeformState(e.state);
+    const b = freeformBounds(state);
+    [-4, -0.1, -3].forEach((v, k) => expect(b.min[k]).toBeCloseTo(v, 6));
+    [4, 0.1, 3].forEach((v, k) => expect(b.max[k]).toBeCloseTo(v, 6));
+    expect(state.cuts).toHaveLength(1);
+    // Schnittmitte liegt in Weltkoordinaten auf der Treppenachse (1, 0)
+    const w = rotateVec(e.transform.rot, state.cuts![0].pos);
+    expect(w[0]).toBeCloseTo(1, 2);
+    expect(w[2]).toBeCloseTo(0, 2);
+    // eine zweite Treppe schneidet dieselbe Decke weiter
+    await run('add_stair', { ...spiral, position: [-1.5, 0, -2] });
+    expect((store.getState().entities[before.id].state as { cuts: unknown[] }).cuts).toHaveLength(2);
+  });
+
+  it('rechnet Muster auf Meter um und färbt Bild-Texturen nicht ein', async () => {
+    const { run, all } = setup();
+    await box(run, { name: 'Holz', scale: [8, 0.2, 8], material: { preset: 'holz', uv_scale: 4 } });
+    await run('add_stair', spiral);
+    const holz = all().find((e) => e.name === 'Holz')!;
+    expect(holz.material).toEqual({ preset: 'holz', uvScale: 0.5 });
+    const t = setup();
+    await box(t.run, { name: 'Bild' });
+    const id = t.all().find((e) => e.name === 'Bild')!.id;
+    t.store.getState().updateEntity(id, { material: { textureUrl: 'data:image/png;base64,AA==' } });
+    await t.run('add_stair', spiral);
+    const m = t.store.getState().entities[id].material!;
+    expect(m.color).toBeUndefined();
+    expect(m.uvScale).toBeCloseTo(1 / Math.sqrt(48), 3);
+  });
+
+  it('lässt Quader mit Skript, Physik, Trigger oder Kippung und Quader daneben unverändert', async () => {
+    const cases: Array<[string, Record<string, unknown>, Record<string, unknown>?]> = [
+      ['hat ein Skript', {}, { script: { enabled: true, source: 'self.say("x")' } }],
+      ['dynamische Physik', { physics: { mode: 'dynamic' } }],
+      ['Trigger', { physics: { mode: 'trigger' } }],
+      ['gekippt', { rotation_degrees: [10, 0, 0] }],
+      ['schmaler als', { scale: [3, 0.05, 0.3] }],
+      ['ganz in der Öffnung', { scale: [0.6, 0.1, 0.6], position: [1, 2.9, 0] }],
+    ];
+    for (const [reason, extra, patch] of cases) {
+      const { run, all, store } = setup();
+      await box(run, { name: 'Decke', ...extra });
+      const id = all()[0].id;
+      if (patch) store.getState().updateEntity(id, patch);
+      const before = store.getState().entities[id];
+      const r = await run('add_stair', spiral);
+      expect(r.ok && r.content).toContain(reason);
+      expect(store.getState().entities[id]).toEqual(before);
+    }
+    const { run, all } = setup();
+    // Ecke des Quaders neben dem runden Ausschnitt: nur die Rahmen überlappen
+    await box(run, { name: 'Daneben', scale: [2, 0.2, 2], position: [3.05, 2.9, 2.05] });
+    const r = await run('add_stair', spiral);
+    expect(r.ok && r.content).toContain('Keine Platte über der Treppe');
+    expect(all().find((e) => e.name === 'Daneben')!.ref).toBe('EntitySpec.box');
+  });
+
+  it('meldet kleine Freiform-Platten, die ganz in der Öffnung liegen, statt sie leer zu schneiden', async () => {
+    const { run, all } = setup();
+    await run('add_extrude', { outline: [[0, 0], [0.6, 0], [0.6, 0.6], [0, 0.6]].map((p) => ({ p })), height: 0.1, position: [0.7, 2.8, -0.3], name: 'Brett' });
+    const before = all().find((e) => e.name === 'Brett')!;
+    const r = await run('add_stair', spiral);
+    expect(r.ok && r.content).toContain('liegt ganz in der Öffnung');
+    expect(all().find((e) => e.id === before.id)!.state).toEqual(before.state);
+  });
+
+  it('gerade Treppe quer durch eine gedrehte Quader-Decke', async () => {
+    const { run, all, store } = setup();
+    await box(run, { name: 'Decke', rotation_degrees: [0, 30, 0], scale: [12, 0.2, 12] });
+    await box(run, { name: 'Weit', position: [2, 2.9, 12] });
+    const [slab, far] = all();
+    await run('add_stair', { type: 'straight', position: [0, 0, -2], from_y: 0, to_y: 3 });
+    expect((store.getState().entities[slab.id].state as { cuts: Array<{ rotY: number }> }).cuts[0].rotY).toBeCloseTo(-30, 1);
+    expect(store.getState().entities[far.id].ref).toBe('EntitySpec.box');
+  });
+
   it('meldet die eigenen Stufen nicht als Quader-Platten', async () => {
     const { run } = setup();
     const r = await run('add_stair', { type: 'spiral', position: [0, 0, 0], from_y: 0, to_y: 3 });
-    expect(r.ok && r.content).not.toContain('Quader-Platten');
+    expect(r.ok && r.content).not.toContain('Quader');
   });
 
   it('meldet Fehler verständlich', async () => {
