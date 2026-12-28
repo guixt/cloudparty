@@ -6,7 +6,7 @@ import { expandTargets } from './targets';
 import { entityBox } from './buildTools';
 import { unionBox } from './buildGeometry';
 import { getRunLimits } from './runLimits';
-import { HIDDEN_TEXT, appHidden, fail, getEntityOrGroup, resolveTargets, num, ok, type Handler, type ToolContext } from './tools';
+import { appHidden, fail, getEntityOrGroup, resolveTargets, num, ok, type Handler, type ToolContext } from './tools';
 import { registerHandlers } from './registry';
 
 /** Mittelpunkt und Radius um ein Objekt (bei Gruppen: um alle Mitglieder). */
@@ -105,7 +105,10 @@ export function sceneFilterFor(ctx: ToolContext, input: Record<string, unknown>)
 }
 
 const SHOT_FAILED_TEXT =
-  'Der Screenshot ist fehlgeschlagen. Häufige Ursachen: Das App-Fenster ist verdeckt oder im Hintergrund (der Browser zeichnet dann nicht), die Szene lädt noch, oder eine andere Aufnahme lief gerade. Bitte den Nutzer, das App-Fenster sichtbar zu lassen, warte kurz und versuche es höchstens einmal erneut; sonst arbeite mit get_world weiter.';
+  'Der Screenshot ist fehlgeschlagen. Häufige Ursachen: Die Szene lädt noch, oder das App-Fenster war gerade verdeckt oder im Hintergrund. Warte kurz und versuche es höchstens einmal erneut; sonst arbeite mit get_world weiter.';
+
+const SHOT_HIDDEN_TEXT =
+  'Der Screenshot ist fehlgeschlagen, während das App-Fenster verdeckt oder im Hintergrund war. Aufnahmen gehen dort meist trotzdem, neue Objekte brauchen aber länger. Versuche es höchstens einmal erneut; klappt es wieder nicht, bitte den Nutzer, das App-Fenster sichtbar zu lassen, und arbeite mit get_world weiter.';
 
 /** Aufnahme mit verständlichen Fehlermeldungen. */
 async function shootOrFail(capture: NonNullable<ToolContext['captureView']>, req: ViewRequest): Promise<string> {
@@ -115,7 +118,7 @@ async function shootOrFail(capture: NonNullable<ToolContext['captureView']>, req
   } catch (e) {
     return fail(e instanceof CaptureError ? e.message : SHOT_FAILED_TEXT);
   }
-  if (!data) return fail(appHidden() ? HIDDEN_TEXT : SHOT_FAILED_TEXT);
+  if (!data) return fail(appHidden() ? SHOT_HIDDEN_TEXT : SHOT_FAILED_TEXT);
   return data;
 }
 
@@ -125,7 +128,6 @@ export const visionHandlers: Record<string, Handler> = registerHandlers({
       return { ok: false, content: 'Screenshots sind ausgeschaltet. Bitte den Nutzer, sie in den KI-Einstellungen („KI darf Screenshots der Welt ansehen“) zu erlauben, und arbeite bis dahin ohne Bild weiter.', summary: 'Screenshots sind ausgeschaltet', mutated: false };
     }
     const capture = ctx.captureView ?? fail('Screenshots sind hier nicht verfügbar.');
-    if (appHidden()) return { ok: false, content: HIDDEN_TEXT, summary: 'App-Fenster im Hintergrund', mutated: false };
     const maxShots = getRunLimits().maxScreenshots;
     if ((counters.screenshots ?? 0) >= maxShots) {
       return { ok: false, content: `Limit erreicht: höchstens ${maxShots} Screenshots pro Auftrag (einstellbar in den KI-Einstellungen unter „Screenshots pro Auftrag“). Arbeite mit den Daten aus get_world weiter oder beende den Auftrag.`, summary: 'Screenshot-Limit erreicht', mutated: false };

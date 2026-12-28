@@ -11,6 +11,24 @@ import { createDefaultWorld } from '../../shared/defaultWorld';
 import type { EntitySpec, EnvironmentSpec, WorldSpec } from '../../shared/types';
 import type { ChangeOptions, EventBus, GameMode } from './events';
 
+/** Urheber in `meta.by` für Änderungen von Hand (KI-Werkzeuge überschreiben ihn mit ihrem eigenen). */
+export const USER_AUTHOR = 'nutzer';
+
+export interface EntityChangeOptions extends ChangeOptions {
+  /** false = `meta` nicht mit dem Nutzer stempeln (Undo/Redo, Rückbau auf einen alten Stand). */
+  stamp?: boolean;
+}
+
+/** Lokale, dauerhafte Änderung ohne eigenes `meta`: dann gilt der Nutzer als Urheber. */
+const stampsUser = (value: Partial<EntitySpec>, options: EntityChangeOptions): boolean =>
+  options.stamp !== false && !options.transient && (options.source ?? 'local') === 'local' && !('meta' in value);
+
+/** Ändert der Patch überhaupt etwas? Vergleicht nur die Referenzen der Felder. */
+function touches(prev: EntitySpec, patch: Partial<EntitySpec>): boolean {
+  for (const key in patch) if (prev[key as keyof EntitySpec] !== patch[key as keyof EntitySpec]) return true;
+  return false;
+}
+
 export interface WorldState {
   /** Welt ohne Entities (die liegen in `entities`). */
   world: Omit<WorldSpec, 'entities'>;
@@ -30,9 +48,9 @@ export interface WorldState {
   loadWorld(world: WorldSpec): void;
   /** Aktuellen Stand als vollständige WorldSpec. */
   toWorldSpec(): WorldSpec;
-  addEntity(entity: EntitySpec, options?: ChangeOptions): void;
+  addEntity(entity: EntitySpec, options?: EntityChangeOptions): void;
   /** Flaches Zusammenführen auf oberster Ebene; `undefined` als Wert löscht das Feld. */
-  updateEntity(id: string, patch: Partial<EntitySpec>, options?: ChangeOptions): void;
+  updateEntity(id: string, patch: Partial<EntitySpec>, options?: EntityChangeOptions): void;
   removeEntity(id: string, options?: ChangeOptions): void;
   setEnvironment(environment: EnvironmentSpec, options?: ChangeOptions): void;
   setMetadata(patch: Partial<WorldSpec['metadata']>): void;
@@ -62,6 +80,8 @@ function splitWorld(world: WorldSpec) {
 }
 
 export function createWorldStore(bus: EventBus): WorldStore {
+  /** Objekte mit lokalem Zwischenstand (Ziehen): Der Abschluss schreibt oft genau diesen Stand und zählt trotzdem als Änderung. */
+  const dragged = new Set<string>();
   return createStore<WorldState>((set, get) => ({
     ...splitWorld(createDefaultWorld()),
     selection: null,
@@ -71,6 +91,7 @@ export function createWorldStore(bus: EventBus): WorldStore {
     revision: 0,
 
     loadWorld(world) {
+      dragged.clear();
       set({ ...splitWorld(world), selection: null, selectedIds: [], revision: 0 });
       bus.emit('selection.changed', { id: null });
       bus.emit('selection.multi.changed', { ids: [] });
@@ -82,12 +103,13 @@ export function createWorldStore(bus: EventBus): WorldStore {
       return { ...state.world, entities: state.order.map((id) => state.entities[id]).filter(Boolean) };
     },
 
-    addEntity(entity, options = {}) {
+    addEntity(added, options = {}) {
       const state = get();
-      if (state.entities[entity.id]) {
-        state.updateEntity(entity.id, entity, options);
+      if (state.entities[added.id]) {
+        state.updateEntity(added.id, added, options);
         return;
       }
+      const entity = stampsUser(added, options) ? { ...added, meta: { by: USER_AUTHOR, at: Date.now() } } : added;
       const transient = options.transient ?? false;
       set({
         entities: { ...state.entities, [entity.id]: entity },
@@ -106,6 +128,11 @@ export function createWorldStore(bus: EventBus): WorldStore {
         if (entity[key] === undefined) delete entity[key];
       }
       const transient = options.transient ?? false;
+      if ((options.source ?? 'local') === 'local') {
+        const finishesDrag = !transient && dragged.delete(id);
+        if (transient) dragged.add(id);
+        else if (stampsUser(patch, options) && (finishesDrag || touches(prev, patch))) entity.meta = { by: USER_AUTHOR, at: Date.now() };
+      }
       set({ entities: { ...state.entities, [id]: entity }, revision: transient ? state.revision : state.revision + 1 });
       bus.emit('entity.changed', { entity, prev, source: options.source ?? 'local', transient });
     },
@@ -116,6 +143,7 @@ export function createWorldStore(bus: EventBus): WorldStore {
       if (!entity) return;
       const entities = { ...state.entities };
       delete entities[id];
+      dragged.delete(id);
       const transient = options.transient ?? false;
       set({
         entities,

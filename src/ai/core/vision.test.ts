@@ -209,14 +209,17 @@ describe('Hängende Werkzeuge', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', stopped: false });
   });
 
-  it('look und script_test melden sofort, wenn das App-Fenster im Hintergrund ist', async () => {
+  it('im verborgenen Tab nimmt look trotzdem auf, script_test meldet sofort den Hintergrund', async () => {
     const s = setup(true);
     (globalThis as { document?: unknown }).document = { visibilityState: 'hidden' };
     try {
       const look = await executeTool('look', {}, toolCtx(s), counters());
-      expect(look.ok).toBe(false);
-      expect(look.content).toContain('Hintergrund');
-      expect(s.captureView).not.toHaveBeenCalled();
+      expect(look.ok).toBe(true); // look geht auch im verborgenen Tab
+      expect(s.captureView).toHaveBeenCalledOnce();
+      s.captureView.mockResolvedValueOnce(null);
+      const failed = await executeTool('look', {}, toolCtx(s), counters());
+      expect(failed.ok).toBe(false);
+      expect(failed.content).toContain('Hintergrund');
       const test = await executeTool('script_test', { id: 'x' }, toolCtx(s), counters());
       expect(test.content).toContain('Hintergrund');
     } finally {

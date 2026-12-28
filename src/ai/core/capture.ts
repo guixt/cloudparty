@@ -14,8 +14,11 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Plane } from '@babylonjs/core/Maths/math.plane';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { TimingTools } from '@babylonjs/core/Misc/timingTools';
+import { UtilityLayerRenderer } from '@babylonjs/core/Rendering/utilityLayerRenderer';
 import type { GameContext } from '../../core/context';
 import { FULL_TRANSIENT_CAMERA_PREFIX, TRANSIENT_CAMERA_PREFIX } from '../../engine/environment/post/transient';
+import { isBuildOnly } from '../../world/entities/parts';
 
 export const VIEW_NAMES = ['front', 'back', 'left', 'right', 'top', 'iso'] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
@@ -92,7 +95,8 @@ export function keepReadyMeshes(texture: Pick<RenderTargetTexture, 'renderList'>
   const list = texture.renderList ?? [];
   // isReady(false): nur Geometrie und Material. Die vollständige Prüfung (true) schließt Effekt-Ebenen und Schatten ein,
   // ist kurz nach Änderungen oft „nicht bereit“ und warf so zeitweise Himmel und Insel aus der Aufnahme (schwarzes Bild).
-  texture.renderList = list.filter((m) => !m.isEnabled() || m.isReady(false));
+  // Baumodus-Hilfen (Griffe, Marker) gehören nicht in die Aufnahme.
+  texture.renderList = list.filter((m) => !isBuildOnly(m) && (!m.isEnabled() || m.isReady(false)));
 }
 
 /**
@@ -144,6 +148,23 @@ function shoot(ctx: Pick<GameContext, 'engine'>, camera: ArcRotateCamera, width:
 const captureCameras = new WeakMap<Scene, { bare?: ArcRotateCamera; full?: ArcRotateCamera }>();
 
 /**
+ * Legt eine Kamera an und meldet sie sofort bei der Nachbearbeitung an. Babylon verschickt `onNewCameraAddedObservable` erst
+ * über einen Zeitgeber; bis dahin fehlen der Kamera alle Effekte. Eine Aufnahme direkt danach war zu dunkel oder ließ (mit
+ * Verdeckung) das alte Bild der Spielkamera auf der Leinwand stehen. Im verborgenen Tab käme die Meldung noch viel später.
+ */
+function createCameraNow(name: string, scene: Scene): ArcRotateCamera {
+  const later = TimingTools.SetImmediate;
+  const actions: Array<() => void> = [];
+  TimingTools.SetImmediate = (action) => void actions.push(action);
+  try {
+    return new ArcRotateCamera(name, 0, 1, 10, Vector3.Zero(), scene);
+  } finally {
+    TimingTools.SetImmediate = later;
+    for (const action of actions) action();
+  }
+}
+
+/**
  * Kamera für die Aufnahme. Sie bleibt bestehen und wird wiederverwendet: Babylon merkt sich Kameras in den
  * Nachbearbeitungs-Pipelines nach NAMEN. Eine neue Kamera gleichen Namens bekam ab der zweiten Aufnahme gar keine
  * Nachbearbeitung mehr (falsche Belichtung, Treppenkanten). Außerdem entfällt der Umbau der Pipelines pro Bild.
@@ -158,7 +179,7 @@ function makeCamera(ctx: Pick<GameContext, 'scene'>, req: ViewRequest, view: Vie
   let camera = cams[slot];
   if (!camera || camera.isDisposed()) {
     // Präfix: Post-Effekte erkennen die Aufnahmekamera schon beim Anmelden.
-    camera = new ArcRotateCamera(`${full ? FULL_TRANSIENT_CAMERA_PREFIX : TRANSIENT_CAMERA_PREFIX}look`, 0, 1, 10, Vector3.Zero(), ctx.scene);
+    camera = createCameraNow(`${full ? FULL_TRANSIENT_CAMERA_PREFIX : TRANSIENT_CAMERA_PREFIX}look`, ctx.scene);
     camera.lowerRadiusLimit = null;
     camera.upperRadiusLimit = null;
     cams[slot] = camera;
@@ -183,49 +204,146 @@ function makeCamera(ctx: Pick<GameContext, 'scene'>, req: ViewRequest, view: Vie
   return camera;
 }
 
+/** Bis hierhin wartet eine Aufnahme auf die ganze Szene (alle Meshes, Ebenen, Partikel). */
+export const READY_WAIT_MS = 2500;
+/** Bis hierhin wartet sie noch auf die Meshes der gebauten Objekte; danach fehlen hängende Teile im Bild. */
+export const ENTITY_WAIT_MS = 8000;
+/** Zeitrahmen aller Ansichten eines Aufrufs auf dem Hauptweg; mit dem Ersatzweg bleibt look unter TOOL_TIMEOUT_MS.look. */
+export const CANVAS_WAIT_MS = 12_000;
+
+const windowHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+/** Gibt kurz ab. In verborgenen Tabs sind Zeitgeber auf 1 s (später 1 min) gedrosselt, Nachrichten nicht. */
+function breathe(): Promise<void> {
+  if (!windowHidden()) return new Promise((r) => setTimeout(r, 40));
+  return new Promise((r) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      r();
+    };
+    port2.postMessage(0);
+  });
+}
+
 /**
- * Weg 1 (Standard): normales Bild über die Haupt-Leinwand. Die Aufnahmekamera wird für genau ein Bild aktive Kamera,
- * die Szene wird regulär gezeichnet (wie bei Babylons CreateScreenshot), die Leinwand ausgelesen (preserveDrawingBuffer)
- * und auf das Zielformat zugeschnitten. Danach ist sofort wieder die Spielkamera aktiv.
+ * Blendet alles aus, was nur beim Bauen hilft (Marker, Griffe, Grundriss, Gizmos, Auswahlrahmen), und gibt eine Funktion
+ * zurück, die den vorigen Zustand exakt wiederherstellt. Nur innerhalb eines Abschnitts ohne `await` verwenden.
  */
-async function canvasShot(ctx: Pick<GameContext, 'scene' | 'engine'>, camera: ArcRotateCamera, width: number, height: number): Promise<string | null> {
-  const canvas = ctx.engine.getRenderingCanvas();
-  if (!canvas || !canvas.width || !canvas.height) return null;
-  const scene = ctx.scene;
-  const previous = scene.activeCamera;
-  const prevCams = scene.activeCameras ? [...scene.activeCameras] : null;
-  const wasSkip = ctx.engine.skipFrameRender;
+export function hideBuildHelpers(scene: Scene): () => void {
+  const meshes = scene.meshes.filter((m) => m.isVisible && isBuildOnly(m));
+  const gizmoLayers = [UtilityLayerRenderer._DefaultUtilityLayer, UtilityLayerRenderer._DefaultKeepDepthUtilityLayer].filter(
+    (l): l is UtilityLayerRenderer => !!l && l.originalScene === scene && l.shouldRender,
+  );
+  const highlights = (scene.effectLayers ?? []).filter((l) => l.isEnabled && l.name.startsWith('build.'));
+  for (const m of meshes) m.isVisible = false;
+  for (const l of gizmoLayers) l.shouldRender = false;
+  for (const l of highlights) l.isEnabled = false;
+  return () => {
+    for (const m of meshes) m.isVisible = true;
+    for (const l of gizmoLayers) l.shouldRender = true;
+    for (const l of highlights) l.isEnabled = true;
+  };
+}
+
+/**
+ * Ist die Szene für diese Kamera zeichenbereit? Die Nachbearbeitung ist Pflicht: Fehlt ein Effekt, zeichnet Babylon nichts
+ * auf die Leinwand und dort steht weiter das Bild der Spielkamera. Ab READY_WAIT_MS genügen die Meshes der Objekte, ab
+ * ENTITY_WAIT_MS nur noch die Nachbearbeitung (z. B. wenn ein Modell nie fertig lädt).
+ */
+function readyFor(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, camera: ArcRotateCamera, waited: number): boolean {
+  const { scene, engine } = ctx;
+  scene.incrementRenderId(); // sonst gilt das Prüfergebnis des letzten Bildes weiter
+  const all = scene.isReady(false); // auch bei „nein“ aufrufen: stößt das Übersetzen aller Materialien an
+  if (!camera.isReady(true)) return false;
+  // Eigene Render-Ziele der Kamera (Sonnenstrahlen): sonst fehlen dort die Verdecker.
+  const targets = camera.customRenderTargets.every((t) => t.isReadyForRendering());
+  if (all && targets) return true;
+  if (waited < READY_WAIT_MS) return false;
+  if (waited >= ENTITY_WAIT_MS) return true;
+  const pass = engine.currentRenderPassId;
+  engine.currentRenderPassId = camera.renderPassId;
   try {
-    ctx.engine.skipFrameRender = false;
-    if (prevCams && prevCams.length > 0) scene.activeCameras = [camera];
-    scene.activeCamera = camera;
-    // Erst warten, bis neue Objekte und Materialien fertig übersetzt sind (sonst fehlen frisch gebaute Teile im Bild,
-    // nur ihre Schatten wären zu sehen), höchstens READY_WAIT_MS. Dann einige Bilder zeichnen (Schatten, Spiegel) und das
-    // letzte auslesen.
-    scene.render();
-    await Promise.race([scene.whenReadyAsync(), new Promise((r) => setTimeout(r, READY_WAIT_MS))]).catch(() => undefined);
-    for (let i = 0; i < 3; i++) scene.render();
-    const out = document.createElement('canvas');
-    out.width = width;
-    out.height = height;
-    const g = out.getContext('2d');
-    if (!g) return null;
-    const scale = Math.max(width / canvas.width, height / canvas.height);
-    const sw = width / scale;
-    const sh = height / scale;
-    g.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, width, height);
-    return out.toDataURL('image/jpeg', 0.72);
-  } catch {
-    return null;
+    for (const node of ctx.entityNodes?.values() ?? []) {
+      for (const m of meshesOf(node)) if (m.isEnabled() && m.isVisible && !m.isReady(true)) return false;
+    }
+    return true;
   } finally {
-    if (prevCams) scene.activeCameras = prevCams;
-    scene.activeCamera = previous;
-    ctx.engine.skipFrameRender = wasSkip;
+    engine.currentRenderPassId = pass;
   }
 }
 
-/** So lange wartet eine Aufnahme höchstens darauf, dass neue Objekte und Materialien bereit sind. */
-export const READY_WAIT_MS = 2500;
+/** Schneidet die Leinwand mittig auf das Zielformat zu. */
+function readCanvas(canvas: HTMLCanvasElement, width: number, height: number): string | null {
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const g = out.getContext('2d');
+  if (!g) return null;
+  const scale = Math.max(width / canvas.width, height / canvas.height);
+  const sw = width / scale;
+  const sh = height / scale;
+  g.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, width, height);
+  return out.toDataURL('image/jpeg', 0.72);
+}
+
+/**
+ * Weg 1 (Standard): normales Bild über die Haupt-Leinwand. Die Aufnahmekamera wird aktive Kamera, die Szene wird regulär
+ * gezeichnet (wie bei Babylons CreateScreenshot; braucht keine Bildschleife, geht also auch im verborgenen Tab), die
+ * Leinwand ausgelesen (preserveDrawingBuffer) und zugeschnitten.
+ * Umstellen, Zeichnen, Auslesen und Zurückstellen laufen ohne `await`: Wird gewartet, ist die Spielkamera aktiv und
+ * Spielschleife, Avatar- oder Baukamera können nicht dazwischenkommen.
+ */
+async function canvasShot(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, camera: ArcRotateCamera, width: number, height: number, until: number): Promise<string | null> {
+  const { scene, engine } = ctx;
+  const canvas = engine.getRenderingCanvas();
+  if (!canvas || !canvas.width || !canvas.height) return null;
+  const started = Date.now();
+
+  /** Ein Versuch: Bild, 'warten' (noch nicht bereit) oder null (nicht lesbar). */
+  const attempt = (first: boolean): string | 'warten' | null => {
+    const previous = scene.activeCamera;
+    const prevCams = scene.activeCameras ? [...scene.activeCameras] : null;
+    const wasSkip = engine.skipFrameRender;
+    const showHelpers = hideBuildHelpers(scene);
+    const draw = () => {
+      // Vor jedem Bild neu setzen: Handler der Szene dürfen die Kamera im letzten Bild umgestellt haben.
+      if (prevCams && prevCams.length > 0) scene.activeCameras = [camera];
+      scene.activeCamera = camera;
+      scene.render();
+      return scene.activeCamera === camera;
+    };
+    try {
+      engine.skipFrameRender = false;
+      if (first) draw(); // legt Puffer und Effekte dieser Kamera an
+      scene.activeCamera = camera;
+      const ready = () => readyFor(ctx, camera, Date.now() - started);
+      if (!ready()) return 'warten';
+      // Mehrere Bilder: Schatten, Spiegel und Verdeckung brauchen Vorlauf. Danach erneut prüfen, ob dabei etwas Neues entstand.
+      let own = true;
+      for (let i = 0; i < 3; i++) own = draw();
+      if (!own || !ready()) return 'warten';
+      return readCanvas(canvas, width, height);
+    } finally {
+      showHelpers();
+      if (prevCams) scene.activeCameras = prevCams;
+      scene.activeCamera = previous;
+      engine.skipFrameRender = wasSkip;
+    }
+  };
+
+  try {
+    for (let first = true; ; first = false) {
+      const result = attempt(first);
+      if (result !== 'warten') return result;
+      if (Date.now() >= until) return null;
+      await breathe();
+      if (scene.isDisposed || camera.isDisposed()) return null;
+    }
+  } catch {
+    return null;
+  }
+}
 
 /** Mittlere Helligkeit (0–255) eines JPEG-Bildes, grob abgetastet; null, wenn nicht lesbar. */
 export async function meanBrightness(base64: string): Promise<number | null> {
@@ -253,17 +371,18 @@ const b64 = (url: string | null): string | null => {
   return m ? m[1] : null;
 };
 
-async function renderView(ctx: Pick<GameContext, 'scene' | 'engine'>, req: ViewRequest, view: ViewName, width: number, height: number): Promise<string | null> {
+async function renderView(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, req: ViewRequest, view: ViewName, width: number, height: number, until: number): Promise<string | null> {
   // Voll-Kamera: dieselben Effekte (Verdeckung, Look) wie im Spielbild des Nutzers.
   try {
     // Erst die Haupt-Leinwand (echtes Bild mit allen Effekten), bei schwarzem Ergebnis die Render-Textur als Ersatz.
-    const first = b64(await canvasShot(ctx, makeCamera(ctx, req, view, true), width, height));
+    const first = b64(await canvasShot(ctx, makeCamera(ctx, req, view, true), width, height, until));
     const firstOk = first ? ((await meanBrightness(first)) ?? 255) >= BLACK_THRESHOLD : false;
     if (first && firstOk) return first;
+    // Der Ersatzweg wartet auf Zeitgeber und die Bildschleife: im verborgenen Tab sinnlos, ohne Restzeit ebenso.
+    if (windowHidden() || Date.now() > until) return null;
     const second = b64(await shoot(ctx, makeCamera(ctx, req, view), width, height));
     if (second && ((await meanBrightness(second)) ?? 255) >= BLACK_THRESHOLD) return second;
     return null; // beide Wege schwarz oder leer: lieber ehrlich scheitern als ein schwarzes Bild liefern
-
   } catch {
     return null;
   } finally {
@@ -401,13 +520,16 @@ export function applyCaptureFilter(
   };
 }
 
-/** Wartet kurz, bis Materialien mit neuer Clip-Ebene neu übersetzt sind (sonst fehlen sie in der Aufnahme). */
-async function waitReady(meshes: readonly AbstractMesh[], ms = 1500): Promise<void> {
-  const end = Date.now() + ms;
-  while (Date.now() < end && meshes.some((m) => !m.isReady(false))) await new Promise((r) => setTimeout(r, 30));
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Aufnahme; gleichzeitige Aufrufe laufen nacheinander (gemeinsame Kamera, Filter und Markierungen). */
+export function captureView(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, req: ViewRequest): Promise<string | null> {
+  const run = queue.then(() => captureNow(ctx, req));
+  queue = run.catch(() => undefined);
+  return run;
 }
 
-export async function captureView(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, req: ViewRequest): Promise<string | null> {
+async function captureNow(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, req: ViewRequest): Promise<string | null> {
   if (!ctx.scene.activeCamera) throw new CaptureError(SCENE_LOADING_TEXT);
   const unhighlight = req.highlight && req.highlight.length > 0 ? highlightEntities(ctx, req.highlight) : () => {};
   const filter = req.isolate?.length || req.hide?.length || req.cutAbove !== undefined ? applyCaptureFilter(ctx, req) : null;
@@ -416,16 +538,16 @@ export async function captureView(ctx: Pick<GameContext, 'scene' | 'engine' | 'e
     unhighlight();
   };
   try {
-    if (filter && filter.straddling.length > 0) await waitReady(filter.straddling);
+    const until = Date.now() + CANVAS_WAIT_MS;
     const W = AI_LIMITS.screenshotWidth;
     const H = AI_LIMITS.screenshotHeight;
     if (req.views && !req.eye) {
-      const a = await renderView(ctx, req, req.views[0], W / 2, H);
-      const b = await renderView(ctx, req, req.views[1], W / 2, H);
+      const a = await renderView(ctx, req, req.views[0], W / 2, H, until);
+      const b = await renderView(ctx, req, req.views[1], W / 2, H, until);
       if (a && b) return (await stitch(a, b, W, H)) ?? a;
       return a ?? b;
     }
-    return await renderView(ctx, req, req.view, W, H);
+    return await renderView(ctx, req, req.view, W, H, until);
   } finally {
     restore();
   }
