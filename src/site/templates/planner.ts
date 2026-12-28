@@ -5,8 +5,8 @@
  */
 import { pointInPolygon, polygonArea, polygonBounds } from '../../../shared/site';
 import type { Vec2 } from '../../../shared/freeform/types';
-import { anchorToWorld, doorArea, edgeDistance, rectCorners, rectInPolygon, rectOf, rectsOverlap, roomCenter, wallsOf, type DoorArea, type Wall } from './geometry';
-import type { Anchor, Layout, Obstacle, Piece, PlacedPiece, Rect, Room, Suite, SuiteItem } from './types';
+import { anchorToWorld, doorArea, edgeDistance, rectCorners, rectInPolygon, rectOf, rectsOverlap, roomCenter, wallsOf, windowArea, type DoorArea, type Wall, type WindowArea } from './geometry';
+import type { Anchor, Layout, LocalRect, Obstacle, Part, Piece, PlacedPiece, Rect, Room, Suite, SuiteItem } from './types';
 
 /** Halbe Durchgangsbreite (0,7 m), in engen Räumen schrittweise schmaler. */
 const PASS_RADII = [0.35, 0.3, 0.25];
@@ -40,12 +40,30 @@ interface Solid {
   y0: number;
   y1: number;
 }
+/** Bis zu dieser Höhe dürfen Teile vor einem Fenster stehen (wie LOW_FURNITURE in src/site/core/windows.ts). */
+const LOW = 1.2;
+/** Grundfläche und Höhe eines Möbelteils, lokal zum Möbel (Bögen und Lampenlicht vernachlässigt). */
+function partBox(p: Part): (LocalRect & { y0: number; y1: number }) | null {
+  const s = p.shape;
+  const span = (list: number[]) => [Math.min(...list), Math.max(...list)];
+  const make = (x: number[], z: number[], h: number[]) => ({ x: p.pos[0] + (x[0] + x[1]) / 2, z: p.pos[2] + (z[0] + z[1]) / 2, w: x[1] - x[0], d: z[1] - z[0], y0: p.pos[1] + h[0], y1: p.pos[1] + h[1] });
+  if (s.kind === 'light') return null;
+  if (s.kind === 'extrude') return make(span(s.outline.map((q) => q.p[0])), span(s.outline.map((q) => q.p[1])), [0, s.height]);
+  if (s.kind === 'profile') return make([-s.height / 2, s.height / 2], span(s.outline.map((q) => q[0])), span(s.outline.map((q) => q[1])));
+  if (s.kind === 'lathe') {
+    const r = Math.max(...s.profile.map((q) => q[0]));
+    return make([-r, r], [-r, r], span(s.profile.map((q) => q[1])));
+  }
+  const [w, h, d] = s.size;
+  return make([-w / 2, w / 2], [-d / 2, d / 2], [0, h]);
+}
 const isThin = (p: Piece) => p.d <= 0.12 && p.y0 > 0.3;
 const walkable = (s: Solid) => s.y0 >= HEAD || s.y1 <= 0.05;
 
 export class Planner {
   readonly walls: Wall[];
   readonly doors: DoorArea[];
+  private readonly windows: WindowArea[];
   readonly center: Vec2;
   readonly area: number;
   readonly pieces: PlacedPiece[] = [];
@@ -63,6 +81,7 @@ export class Planner {
     this.rng = makeRng(seed);
     this.walls = wallsOf(room.polygon);
     this.doors = room.doors.flatMap((d) => doorArea(d, this.walls) ?? []);
+    this.windows = (room.windows ?? []).flatMap((w) => windowArea(w, this.walls) ?? []);
     this.center = roomCenter(room.polygon);
     this.area = Math.abs(polygonArea(room.polygon));
     this.solids = (room.obstacles ?? []).map((o: Obstacle) => ({ rect: o.rect, y0: o.y0, y1: o.y1 }));
@@ -187,11 +206,28 @@ export class Planner {
     const [x, z] = anchorToWorld(a, it.x, it.z);
     return { x, z, yaw: a.yaw + (it.yaw ?? 0) };
   }
+  /** Teile, die vor einem Fenster über dessen Unterkante ragen. */
+  private atWindow(piece: Piece, a: Anchor): Part[] {
+    if (this.windows.length === 0 || piece.airy || piece.flat) return [];
+    const whole = rectOf(a, { x: 0, z: 0, w: piece.w, d: piece.d });
+    const wins = this.windows.filter((w) => piece.y1 > w.y0 + 0.05 && piece.y0 < w.y1 && rectsOverlap(whole, w.rect));
+    if (wins.length === 0) return [];
+    return piece.parts.filter((p) => {
+      const b = partBox(p);
+      return !!b && wins.some((w) => b.y1 > w.y0 + 0.05 && b.y0 < w.y1 - 0.05 && rectsOverlap(rectOf(a, b), w.rect));
+    });
+  }
+  /** Verdeckt ein Teil das Fenster wirklich? Niedriges, Dünnes (Armatur, Stange) und Glas nicht. */
+  private covers(p: Part): boolean {
+    const b = partBox(p);
+    return !!b && !p.notAtWindow && b.y1 > LOW && Math.max(b.w, b.d) >= 0.1 && (p.material?.alpha ?? 1) > 0.5;
+  }
   private fits(piece: Piece, a: Anchor): boolean {
     const rect = rectOf(a, { x: 0, z: 0, w: piece.w, d: piece.d });
     if (piece.y1 > this.room.height - 0.02 || !rectInPolygon(rect, this.room.polygon)) return false;
     if (piece.flat) return !this.doors.some((d) => rectsOverlap(rect, d.rect));
     if (piece.y0 < 2.1 && this.doors.some((d) => rectsOverlap(rect, d.rect))) return false;
+    if (this.atWindow(piece, a).some((p) => this.covers(p))) return false;
     if (this.solids.some((s) => piece.y0 < s.y1 - 0.01 && piece.y1 > s.y0 + 0.01 && rectsOverlap(rect, s.rect))) return false;
     if (piece.y0 < HEAD && !isThin(piece) && this.clears.some((c) => rectsOverlap(rect, c))) return false;
     return (piece.clear ?? []).every((c) => {
@@ -268,7 +304,7 @@ export class Planner {
     const list = cands
       .flatMap((c) => {
         const pieces = this.trial(suite, c.anchor);
-        return pieces ? [{ pieces, s: score(c) + pieces.length * 1.5 - (this.onRug(pieces) ? 4 : 0) + this.rng() * 0.4 }] : [];
+        return pieces ? [{ pieces, s: score(c) + pieces.length * 1.5 - (this.onRug(pieces) ? 4 : 0) - (pieces.some((q) => this.atWindow(q.piece, q.anchor).length > 0) ? 2 : 0) + this.rng() * 0.4 }] : [];
       })
       .sort((a, b) => b.s - a.s);
     for (const c of list.slice(0, 60)) if (this.commit(c.pieces)) return c.pieces;
@@ -366,6 +402,10 @@ export class Planner {
   result(): Layout {
     const count = new Map<string, number>();
     for (const s of this.skipped) count.set(s, (count.get(s) ?? 0) + 1);
-    return { pieces: this.pieces, skipped: [...count].map(([s, n]) => (n > 1 ? `${n}× ${s}` : s)), notes: this.notes };
+    const pieces = this.pieces.map((q) => {
+      const drop = new Set(this.atWindow(q.piece, q.anchor).filter((p) => p.notAtWindow));
+      return drop.size > 0 ? { ...q, piece: { ...q.piece, parts: q.piece.parts.filter((p) => !drop.has(p)) } } : q;
+    });
+    return { pieces, skipped: [...count].map(([s, n]) => (n > 1 ? `${n}× ${s}` : s)), notes: this.notes };
   }
 }

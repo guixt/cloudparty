@@ -4,7 +4,7 @@
  * Ursprung = Mitte der Grundfläche. Meter, Grad.
  */
 import type { PathPoint, Vec2, Vec3 } from '../../../shared/freeform/types';
-import type { SiteDoor } from '../../../shared/site';
+import type { SiteDoor, SiteWindow } from '../../../shared/site';
 import type { MaterialSpec } from '../../../shared/types';
 
 export type PartShape =
@@ -28,6 +28,8 @@ export interface Part {
   material?: MaterialSpec;
   /** Kleinteil ohne Kollision. */
   soft?: boolean;
+  /** Fällt weg, wenn es ein Fenster verdecken würde (Fliesenspiegel, Spiegel). */
+  notAtWindow?: boolean;
 }
 
 /** Rechteck in lokalen Koordinaten eines Möbels. */
@@ -51,6 +53,8 @@ export interface Piece {
   clear?: LocalRect[];
   /** Liegt flach auf dem Boden (Teppich): stört nichts und wird von nichts gestört. */
   flat?: boolean;
+  /** Darf trotz seiner Höhe vor einem Fenster stehen (Pflanze, Stehlampe). */
+  airy?: boolean;
 }
 
 /** Möbel innerhalb einer Zusammenstellung: Lage relativ zum Anker (Wandpunkt bzw. Mitte). */
@@ -95,6 +99,7 @@ export interface Rect {
 export interface Room {
   polygon: Vec2[];
   doors: SiteDoor[];
+  windows?: SiteWindow[];
   height: number;
   /** Höhen der Hindernisse relativ zum Fußboden. */
   obstacles?: Obstacle[];

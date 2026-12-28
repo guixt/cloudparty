@@ -8,6 +8,7 @@ Vertrag: `shared/site.ts` (`SiteSpec`, Grenzen in `SITE_LIMITS`). Gespeichert un
 
 - **levels**: `floorY` = Oberkante des fertigen Fußbodens, `height` = lichte Höhe.
 - **zones**: Umriss der Wandinnenseite, Geschoss, freie Nutzung (`use`), Türen (`doors`), die frei bleiben müssen.
+- **windows** (je Zone): Mitte, Breite, Brüstungshöhe (`sill`), Höhe. Fenster aus `add_wall`, `add_curved_wall` und `fill_bricks` erkennt `src/site/core/windows.ts` bei jedem Lesen selbst (`siteWithWindows`); eingetragen werden nur andere. Gespeichert wird immer über `getSite`/`saveSite`, sonst landen erkannte Fenster in den Daten.
 - **lines**: Achsen und Wege, auch mit Bögen (`bulge`). `array`, `add_curved_wall`, `add_railing` und andere nehmen sie über `path_name`.
 - **openings**: Löcher im Boden der genannten Geschosse.
 - **conventions**: freie Vereinbarungen, z. B. Namenspräfixe.
@@ -22,7 +23,9 @@ Vertrag: `shared/site.ts` (`SiteSpec`, Grenzen in `SITE_LIMITS`). Gespeichert un
 | `site_set` | Teiländerung nach id, `remove` löscht |
 | `place` | Teil in einer Zone setzen: `at: [u, v]` ab der Ecke mit kleinstem x/z oder an einer Wand |
 | `layout` | Zone nach Vorlage, Rezept oder Bibliotheks-Baustein möblieren |
-| `check_zone` | Überschneidungen, Überstand, freie Fläche, Durchgang ab den Türen |
+| `check_zone` | Überschneidungen, Überstand, freie Fläche, Durchgang ab den Türen, verdeckte Fenster |
+
+Vor Fenstern steht nichts Hohes: `layout` prüft jedes Bauteil über 1,2 m, `place` warnt, `check_zone` meldet. Pflanzen, Stehlampen und Glas sind erlaubt. Niedrige Möbel weichen aus, wenn anderswo Platz ist; Spiegel und Fliesenspiegel entfallen vor einem Fenster.
 
 Vorlagen liegen als reine Funktionen in `src/site/templates/`.
 
@@ -33,4 +36,5 @@ Baumodus → Welt-Einstellungen → „Bauplan“ (`src/site/ui/`): Grundriss ei
 ## Grenzen
 
 - Kein Strg+Z und keine Live-Übertragung im Mehrspieler (gilt für alle Extensions); der Plan reist mit der Weltdatei.
+- Wird eine Wand nachträglich verschoben oder ein Fenster von Hand zugebaut, bleibt die gemerkte Öffnung am alten Ort.
 - Der Bauplan folgt Änderungen an Wänden nicht von selbst.

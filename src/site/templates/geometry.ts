@@ -1,6 +1,6 @@
 /** Reine Grundriss-Geometrie für die Raumvorlagen (Weltkoordinaten x/z). */
 import type { Vec2 } from '../../../shared/freeform/types';
-import { pointInPolygon, polygonArea, polygonBounds, type SiteDoor } from '../../../shared/site';
+import { pointInPolygon, polygonArea, polygonBounds, type SiteDoor, type SiteWindow } from '../../../shared/site';
 import type { Anchor, LocalRect, Rect } from './types';
 
 const DEG = Math.PI / 180;
@@ -125,19 +125,42 @@ export interface DoorArea {
   width: number;
   rect: Rect;
 }
-export function doorArea(door: SiteDoor, walls: Wall[]): DoorArea | null {
+/** Nächster Punkt auf einer Wand. */
+function onWall(p: Vec2, walls: Wall[]): { at: Vec2; wall: Wall } | null {
   let best: { d: number; at: Vec2; wall: Wall } | null = null;
   for (const wall of walls) {
-    const t = Math.max(0, Math.min(wall.len, (door.at[0] - wall.a[0]) * wall.u[0] + (door.at[1] - wall.a[1]) * wall.u[1]));
+    const t = Math.max(0, Math.min(wall.len, (p[0] - wall.a[0]) * wall.u[0] + (p[1] - wall.a[1]) * wall.u[1]));
     const at: Vec2 = [wall.a[0] + wall.u[0] * t, wall.a[1] + wall.u[1] * t];
-    const d = Math.hypot(door.at[0] - at[0], door.at[1] - at[1]);
+    const d = Math.hypot(p[0] - at[0], p[1] - at[1]);
     if (!best || d < best.d - 1e-6) best = { d, at, wall };
   }
+  return best;
+}
+export function doorArea(door: SiteDoor, walls: Wall[]): DoorArea | null {
+  const best = onWall(door.at, walls);
   if (!best) return null;
   // Breite Türen sind zweiflügelig; mindestens 0,9 m Tiefe zum Eintreten.
   const depth = Math.max(0.9, door.width > 1.3 ? door.width / 2 : door.width);
   const { at, wall } = best;
   return { at, n: wall.n, width: door.width, rect: { x: at[0] + (wall.n[0] * depth) / 2, z: at[1] + (wall.n[1] * depth) / 2, hw: door.width / 2 + 0.05, hd: depth / 2, yaw: wall.yaw } };
+}
+
+/** So nah an der Wand verdeckt ein Teil das Fenster dahinter. */
+export const WINDOW_DEPTH = 0.3;
+export interface WindowArea {
+  at: Vec2;
+  n: Vec2;
+  u: Vec2;
+  y0: number;
+  y1: number;
+  /** Streifen im Raum vor dem Fenster. */
+  rect: Rect;
+}
+export function windowArea(win: SiteWindow, walls: Wall[]): WindowArea | null {
+  const best = onWall(win.at, walls);
+  if (!best) return null;
+  const { at, wall } = best;
+  return { at, n: wall.n, u: wall.u, y0: win.sill, y1: win.sill + win.height, rect: { x: at[0] + (wall.n[0] * WINDOW_DEPTH) / 2, z: at[1] + (wall.n[1] * WINDOW_DEPTH) / 2, hw: win.width / 2, hd: WINDOW_DEPTH / 2, yaw: wall.yaw } };
 }
 
 /** Mitte des Raums: Mitte des Rahmens, bei verwinkelten Räumen der Punkt mit dem größten Wandabstand. */

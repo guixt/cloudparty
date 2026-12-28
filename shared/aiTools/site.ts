@@ -20,7 +20,7 @@ export const siteToolDefs: AiToolDefinition[] = [
   {
     name: 'site_get',
     description:
-      'Liest den Bauplan der Welt: Geschosse (floorY = Oberkante Fußboden, height = lichte Höhe), Zonen/Räume mit Umriss, Türen, Fläche (m²) und Maßen, benannte Linien, Deckenöffnungen und Vereinbarungen. Grundriss = [x, z] in Weltmetern. `level` oder `zone` (id oder Name) liefert nur diesen Ausschnitt.',
+      'Liest den Bauplan der Welt: Geschosse (floorY = Oberkante Fußboden, height = lichte Höhe), Zonen/Räume mit Umriss, Türen, Fenstern (auch mit add_wall gebauten), Fläche (m²) und Maßen, benannte Linien, Deckenöffnungen und Vereinbarungen. Grundriss = [x, z] in Weltmetern. `level` oder `zone` (id oder Name) liefert nur diesen Ausschnitt.',
     input_schema: {
       type: 'object',
       properties: {
@@ -56,6 +56,7 @@ export const siteToolDefs: AiToolDefinition[] = [
               polygon: { type: 'array', items: vec2, minItems: 3, maxItems: SITE_LIMITS.polygon, description: 'Umriss INNEN (Wandinnenseite) als Punkte [x, z], ohne Wiederholung des ersten' },
               use: { type: 'string', maxLength: SITE_LIMITS.use, description: 'Nutzung, z. B. hotelzimmer, bad, flur' },
               doors: { type: 'array', maxItems: SITE_LIMITS.doors, items: { type: 'object', properties: { at: { ...vec2, description: 'Mitte der Tür [x, z] am Rand der Zone' }, width: { type: 'number', exclusiveMinimum: 0, maximum: 20, description: 'Lichte Breite (Standard 1)' } }, required: ['at'] }, description: 'Türen, die frei bleiben müssen (ersetzt die ganze Liste)' },
+              windows: { type: 'array', maxItems: SITE_LIMITS.windows, items: { type: 'object', properties: { at: { ...vec2, description: 'Mitte des Fensters [x, z] am Rand der Zone' }, width: { type: 'number', exclusiveMinimum: 0, maximum: 20, description: 'Standard 1,2' }, sill: { type: 'number', minimum: 0, maximum: 20, description: 'Unterkante über dem Fußboden (Standard 0,9)' }, height: { type: 'number', exclusiveMinimum: 0, maximum: 20, description: 'Standard 1,3' } }, required: ['at'] }, description: 'Nur Fenster, die NICHT mit add_wall, add_curved_wall oder fill_bricks gebaut sind; diese erkennt der Bauplan selbst (ersetzt die ganze Liste)' },
             },
             required: ['id'],
           },
@@ -81,7 +82,7 @@ export const siteToolDefs: AiToolDefinition[] = [
   {
     name: 'check_zone',
     description:
-      `Prüft einen Raum des Bauplans (\`zone\`) oder alle Räume eines Geschosses (\`level\`): Objekte darin mit Maßen (auch Möbel-Bausteine), Überschneidungen untereinander und mit Wänden (gewollte ausgeblendet), Teile, die aus der Zone ragen, belegte und freie Fläche, und ob man von jeder Tür in den Raum kommt (\`min_passage\`, Standard ${PASSAGE_LIMITS.default} m) samt engster Stelle und dem Objekt, das dort steht. Nach dem Möblieren aufrufen. Boden, Decke, Teppiche bis 5 cm und Teile über Kopfhöhe zählen nicht als Hindernis.`,
+      `Prüft einen Raum des Bauplans (\`zone\`) oder alle Räume eines Geschosses (\`level\`): Objekte darin mit Maßen (auch Möbel-Bausteine), Überschneidungen untereinander und mit Wänden (gewollte ausgeblendet), Teile, die aus der Zone ragen, belegte und freie Fläche, und ob man von jeder Tür in den Raum kommt (\`min_passage\`, Standard ${PASSAGE_LIMITS.default} m) samt engster Stelle und dem Objekt, das dort steht, dazu von hohen Möbeln oder Bildern verdeckte Fenster. Nach dem Möblieren aufrufen. Boden, Decke, Teppiche bis 5 cm und Teile über Kopfhöhe zählen nicht als Hindernis.`,
     input_schema: {
       type: 'object',
       properties: {

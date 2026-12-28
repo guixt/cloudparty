@@ -15,6 +15,7 @@ const FILL_ALPHA = 0.32;
 const LINE_COLOR: Rgb = [1, 0.75, 0.15];
 const OPENING_COLOR: Rgb = [1, 0.3, 0.25];
 const DOOR_COLOR: Rgb = [1, 1, 1];
+const WINDOW_COLOR: Rgb = [0.3, 0.85, 1];
 /** Seitenverhältnis (Breite : Höhe) der Beschriftungen. */
 export const LABEL_ASPECT = 3;
 
@@ -62,7 +63,7 @@ function nearestT(p: Vec2, a: Vec2, b: Vec2): number {
 const edgeDistance = (p: Vec2, a: Vec2, b: Vec2) => dist(p, lerp(a, b, nearestT(p, a, b)));
 
 /** Rand einer Zone mit Lücken an den Türen; `doors` sind die Lücken selbst (auf der nächstgelegenen Kante). */
-export function zoneOutline(zone: SiteZone): { border: Segment[]; doors: Segment[] } {
+export function zoneOutline(zone: Pick<SiteZone, 'polygon' | 'doors'>): { border: Segment[]; doors: Segment[] } {
   const edges = zone.polygon.map((a, i): Segment => [a, zone.polygon[(i + 1) % zone.polygon.length]]);
   const gaps = edges.map((): [number, number][] => []);
   for (const door of zone.doors ?? []) {
@@ -227,6 +228,13 @@ export function buildOverlay(site: SiteSpec, choice: string): OverlayGeometry {
         strokes([[a, b]], BORDER / 3, y, DOOR_COLOR);
         strokes([jamb(a), jamb(b)], BORDER, y, DOOR_COLOR);
       }
+    }
+    // Fenster: hellblaue Doppellinie quer über den Rand.
+    for (const z of zones) for (const [a, b] of zoneOutline({ polygon: z.polygon, doors: z.windows }).doors) {
+      const len = dist(a, b);
+      if (len < 1e-6) continue;
+      const q: Vec2 = [(-(b[1] - a[1]) / len) * 0.07, ((b[0] - a[0]) / len) * 0.07];
+      strokes([[[a[0] + q[0], a[1] + q[1]], [b[0] + q[0], b[1] + q[1]]], [[a[0] - q[0], a[1] - q[1]], [b[0] - q[0], b[1] - q[1]]]], BORDER * 0.7, y, WINDOW_COLOR);
     }
     for (const line of site.lines) if (line.level === level.id) drawLine(line, y);
     for (const o of site.openings) {

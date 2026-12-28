@@ -15,7 +15,7 @@ import { SITE_EXTENSION_KEY } from '../../../shared/site';
 import { BUILD_CAMERA_NAME } from '../../build/camera';
 import type { GameContext } from '../../core/context';
 import { markBuildOnly } from '../../world/entities/parts';
-import { getSite } from '../core/api';
+import { OPENINGS_KEY, siteWithWindows } from '../core/windows';
 import { LABEL_ASPECT, buildOverlay, labelCorners, labelQuadrant, type OverlayGeometry, type OverlayLabel } from './overlay.logic';
 import { siteUi } from './state';
 
@@ -38,7 +38,7 @@ export class SiteOverlay {
     // Am gespeicherten Wert statt an site.changed/world.loaded: erfasst auch das Zurückrollen eines KI-Stapels (batch).
     this.offs.push(
       store.subscribe((s, prev) => {
-        if (s.world.extensions?.[SITE_EXTENSION_KEY] !== prev.world.extensions?.[SITE_EXTENSION_KEY]) this.sync();
+        if ([SITE_EXTENSION_KEY, OPENINGS_KEY].some((k) => s.world.extensions?.[k] !== prev.world.extensions?.[k])) this.sync();
       }),
     );
     this.sync();
@@ -49,7 +49,7 @@ export class SiteOverlay {
     this.clear();
     const { show, level } = siteUi.getState();
     if (!show || this.ctx.store.getState().mode !== 'build') return;
-    const g = buildOverlay(getSite(this.ctx), level);
+    const g = buildOverlay(siteWithWindows(this.ctx), level);
     if (g.indices.length > 0) this.buildShapes(g);
     if (g.labels.length > 0) this.buildLabels(g.labels);
     this.follow();

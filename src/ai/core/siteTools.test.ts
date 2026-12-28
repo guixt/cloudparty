@@ -293,3 +293,28 @@ describe('check_zone', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 });
+
+describe('Fenster im Bauplan', () => {
+  it('erkennt Fenster aus add_wall, meldet Verdecktes und warnt bei place', async () => {
+    const t = await room();
+    const wall = await t.run('add_wall', { from: [0, 5.1], to: [4, 5.1], height: 3, thickness: 0.2, name: 'Nordwand', openings: [{ at: 1, width: 2, height: 1.4, sill: 0.9 }] });
+    expect(wall.ok, wall.content).toBe(true);
+    expect((await t.run('site_get', { zone: 'z1' })).content).toContain('"windows":[{"at":[2,5]');
+    expect((await t.run('check_zone', { zone: 'z1' })).content).not.toContain('Fenster verdeckt');
+    t.box('Schrank', 2, 4.7, [1, 2.2, 0.6]);
+    const r = await t.run('check_zone', { zone: 'z1' });
+    expect(r.content).toContain('Fenster verdeckt (1)');
+    expect(r.content).toContain('„Schrank“');
+    expect((await t.run('place', { ref: 'EntitySpec.box', zone: 'z1', wall: 'south', scale: [0.8, 0.6, 0.06], lift: 1.3 })).content).toContain('verdeckt ein Fenster');
+    // Erkannte Fenster werden nicht mitgespeichert.
+    await t.run('site_set', { zones: [{ id: 'z1', use: 'büro' }] });
+    expect(t.site().zones[0].windows).toBeUndefined();
+  });
+  it('nimmt eigene Fenster an und lehnt Unbrauchbares ab', async () => {
+    const t = await room();
+    expect((await t.run('site_set', { zones: [{ id: 'z1', windows: [{ at: [0, 2], width: 1 }] }] })).ok).toBe(true);
+    expect(t.site().zones[0].windows).toEqual([{ at: [0, 2], width: 1, sill: 0.9, height: 1.3 }]);
+    expect((await t.run('site_set', { zones: [{ id: 'z1', windows: [{ width: 1 }] }] })).ok).toBe(false);
+    expect((await t.run('site_set', { zones: [{ id: 'z1', windows: [{ at: [2, 2.5] }] }] })).content).toContain('Fenster bei');
+  });
+});

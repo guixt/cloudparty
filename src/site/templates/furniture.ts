@@ -220,7 +220,7 @@ export function shelf(p: Palette, w = 0.9, rng: () => number = () => 0.5): Piece
   return piece('Regal', w, h, d, parts, [frontClear(w, d, 0.6)]);
 }
 export function floorLamp(p: Palette): Piece {
-  return piece('Stehlampe', 0.42, 1.6, 0.42, [cy('Fuß', 0.3, 0.025, [0, 0, 0], p.metal), cy('Stange', 0.025, 1.36, [0, 0.02, 0], p.metal, true), { name: 'Schirm', shape: { kind: 'lathe', profile: [[0.21, 0], [0.15, 0.27], [0.145, 0.27], [0.205, 0]] }, pos: [0, 1.32, 0], material: GLOW, soft: true }]);
+  return piece('Stehlampe', 0.42, 1.6, 0.42, [cy('Fuß', 0.3, 0.025, [0, 0, 0], p.metal), cy('Stange', 0.025, 1.36, [0, 0.02, 0], p.metal, true), { name: 'Schirm', shape: { kind: 'lathe', profile: [[0.21, 0], [0.15, 0.27], [0.145, 0.27], [0.205, 0]] }, pos: [0, 1.32, 0], material: GLOW, soft: true }], undefined, { airy: true });
 }
 export function plant(p: Palette, rng: () => number): Piece {
   const parts: Part[] = [{ name: 'Topf', shape: { kind: 'lathe', profile: [[0.12, 0], [0.17, 0.32], [0.15, 0.32], [0.14, 0.28], [0, 0.28]] }, pos: [0, 0, 0], material: rng() < 0.5 ? p.linen : p.stone }, cy('Stamm', 0.035, 0.55, [0, 0.26, 0], p.dark, true)];
@@ -230,7 +230,7 @@ export function plant(p: Palette, rng: () => number): Piece {
     const r = i === 4 ? 0 : 0.1;
     parts.push(ball('Laub', [s, s * 1.25, s], [Math.cos(a) * r, 0.58 + i * 0.13, Math.sin(a) * r], i % 2 ? LEAF : LEAF2));
   }
-  return piece('Zimmerpflanze', 0.46, 1.45, 0.46, parts);
+  return piece('Zimmerpflanze', 0.46, 1.45, 0.46, parts, undefined, { airy: true });
 }
 /** Flach (Quader, 1 cm), damit Möbel darauf stehen können. */
 export function rug(p: Palette, w: number, d: number): Piece {
@@ -289,8 +289,8 @@ export function washstand(p: Palette, w: number): Piece {
     bx('Beckenboden', [0.42, 0.01, 0.28], [0, 0.845, 0.02], CERAMIC, true),
     cy('Armatur', 0.03, 0.26, [0, 0.84, -0.2], CHROME, true),
     bx('Auslauf', [0.03, 0.025, 0.15], [0, 1.08, -0.14], CHROME, true),
-    bx('Spiegelleuchte', [w - 0.1, 0.8, 0.02], [0, 1.15, -0.24], GLOW, true),
-    bx('Spiegel', [w - 0.14, 0.76, 0.015], [0, 1.17, -0.225], MIRROR, true),
+    { ...bx('Spiegelleuchte', [w - 0.1, 0.8, 0.02], [0, 1.15, -0.24], GLOW, true), notAtWindow: true },
+    { ...bx('Spiegel', [w - 0.14, 0.76, 0.015], [0, 1.17, -0.225], MIRROR, true), notAtWindow: true },
   ], [frontClear(Math.max(0.6, w), 0.5, 0.7)]);
 }
 /** Kleines Handwaschbecken mit Spiegel für enge Bäder. */
@@ -301,7 +301,7 @@ export function handBasin(): Piece {
     cy('Armatur', 0.025, 0.14, [0, 0.86, -0.145], CHROME, true),
     bx('Auslauf', [0.022, 0.02, 0.1], [0, 0.98, -0.1], CHROME, true),
     cy('Siphon', 0.05, 0.22, [0, 0.5, -0.06], CHROME, true),
-    bx('Spiegel', [0.42, 0.7, 0.015], [0, 1.15, -0.155], MIRROR, true),
+    { ...bx('Spiegel', [0.42, 0.7, 0.015], [0, 1.15, -0.155], MIRROR, true), notAtWindow: true },
   ], [{ x: 0, z: 0.17 + 0.3, w: 0.6, d: 0.6 }]);
 }
 /** Dusche für eine Ecke; `glass` = Seite der Glaswand (die Seite ohne Raumwand). */
@@ -350,7 +350,7 @@ export function kitchenRun(p: Palette, modules: number, uppers: boolean, flip: b
     bx('Sockel', [run, 0.1, 0.52], [rx, 0, -0.04], p.dark, true),
     bx('Unterschränke', [run, 0.76, 0.58], [rx, 0.1, -0.03], p.wood),
     bx('Arbeitsplatte', [run, 0.04, 0.63], [rx, 0.86, -0.01], p.stone),
-    bx('Rückwand', [run, 0.55, 0.015], [rx, 0.9, -0.31], p.stone, true),
+    { ...bx('Rückwand', [run, 0.55, 0.015], [rx, 0.9, -0.31], p.stone, true), notAtWindow: true },
   ];
   const sink = modules >= 5 ? 2 : 1;
   const stove = modules - (modules >= 5 ? 2 : 1);

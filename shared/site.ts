@@ -8,7 +8,7 @@ import type { PathPoint, Vec2 } from './freeform/types';
 /** Punkt im Grundriss [x, z]. */
 export type Vec2Like = Vec2;
 export const SITE_EXTENSION_KEY = 'cloudparty.site';
-export const SITE_LIMITS = { levels: 20, zones: 200, lines: 60, openings: 60, polygon: 60, doors: 8, name: 60, use: 40, convention: 200, conventions: 20, maxCoordinate: 200 } as const;
+export const SITE_LIMITS = { levels: 20, zones: 200, lines: 60, openings: 60, polygon: 60, doors: 8, windows: 16, name: 60, use: 40, convention: 200, conventions: 20, maxCoordinate: 200 } as const;
 
 export interface SiteLevel {
   id: string;
@@ -23,6 +23,14 @@ export interface SiteDoor {
   at: Vec2;
   width: number;
 }
+export interface SiteWindow {
+  /** Mitte des Fensters im Grundriss (Welt). */
+  at: Vec2;
+  width: number;
+  /** Höhe der Unterkante über dem Fußboden. */
+  sill: number;
+  height: number;
+}
 export interface SiteZone {
   id: string;
   name: string;
@@ -33,6 +41,8 @@ export interface SiteZone {
   use?: string;
   /** Türen, die frei bleiben müssen. */
   doors?: SiteDoor[];
+  /** Fenster, vor denen nichts Hohes stehen soll. Mit den Wandwerkzeugen gebaute kommen von selbst dazu (src/site/core/windows.ts). */
+  windows?: SiteWindow[];
 }
 export interface SiteLine {
   id: string;
@@ -87,8 +97,13 @@ export function normalizeSite(raw: unknown): SiteSpec {
       const at = vec2(d.at);
       return at ? [{ at, width: fin(d.width) && d.width > 0 ? Math.min(20, d.width) : 1 }] : [];
     });
+    const windows = list(z.windows, L.windows).flatMap((w): SiteWindow[] => {
+      const at = vec2(w.at);
+      const size = (v: unknown, std: number) => (fin(v) && v > 0 ? Math.min(20, v) : std);
+      return at ? [{ at, width: size(w.width, 1.2), sill: fin(w.sill) ? Math.max(0, Math.min(20, w.sill)) : 0.9, height: size(w.height, 1.3) }] : [];
+    });
     const use = text(z.use, L.use);
-    return [{ id: z.id, name: text(z.name, L.name) || z.id, level: z.level, polygon, ...(use ? { use } : {}), ...(doors.length > 0 ? { doors } : {}) }];
+    return [{ id: z.id, name: text(z.name, L.name) || z.id, level: z.level, polygon, ...(use ? { use } : {}), ...(doors.length > 0 ? { doors } : {}), ...(windows.length > 0 ? { windows } : {}) }];
   }));
   const lines = unique(list(raw.lines, L.lines).flatMap((l): SiteLine[] => {
     const path = list(l.path, L.polygon).flatMap((q): PathPoint[] => {

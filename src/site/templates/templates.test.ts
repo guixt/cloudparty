@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Vec2 } from '../../../shared/freeform/types';
 import { polygonArea } from '../../../shared/site';
 import { TEMPLATE_NAMES, doorArea, planLayout, rectInPolygon, rectsOverlap, roomCenter, templateName, wallsOf, type Layout, type Room, type TemplateName } from './index';
-import { anchorToWorld, rectOf } from './geometry';
+import { anchorToWorld, rectOf, windowArea } from './geometry';
 
 const box = (w: number, d: number, x = 0, z = 0): Vec2[] => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
 const room = (polygon: Vec2[], doors: Room['doors'], height = 2.7): Room => ({ polygon, doors, height });
@@ -106,6 +106,42 @@ describe('Raumvorlagen', () => {
   });
   it('kennt Namen mit Umlauten', () => {
     expect(['Küche', 'BÜRO', 'Bad', 'constructor'].map(templateName)).toEqual(['kueche', 'buero', 'bad', undefined]);
+  });
+});
+
+describe('Fenster', () => {
+  const win = (at: Vec2, width: number, sill = 0.9) => ({ at, width, sill, height: 1.3 });
+  /** Teile über 1,2 m vor einem Fenster (ohne Glas, Pflanzen, Stehlampen, Dünnes). */
+  const blocking = (r: Room, l: Layout) => l.pieces.filter((p) => {
+    if (p.piece.airy || p.piece.flat) return false;
+    return p.piece.parts.some((q) => {
+      if (q.shape.kind !== 'box' && q.shape.kind !== 'rbox') return false;
+      const [w, h, d] = q.shape.size;
+      const rect = rectOf(p.anchor, { x: q.pos[0], z: q.pos[2], w, d });
+      return q.pos[1] + h > 1.2 && Math.max(w, d) >= 0.1 && (q.material?.alpha ?? 1) > 0.5 && r.windows!.some((v) => q.pos[1] < v.sill + v.height - 0.05 && q.pos[1] + h > v.sill + 0.05 && rectsOverlap(rect, windowArea(v, wallsOf(r.polygon))!.rect));
+    });
+  }).map((p) => p.piece.name);
+
+  it.each(TEMPLATE_NAMES)('%s: nichts Hohes vor Fenstern, der Raum bleibt vollständig', (name) => {
+    const { size: [w, d], must } = TYPICAL[name];
+    for (const deg of [0, 33])
+      for (let seed = 0; seed < 4; seed++) {
+        const at = (p: Vec2): Vec2 => rotated([p], deg)[0];
+        const r: Room = { ...room(rotated(box(w, d), deg), [{ at: at([0.7, 0]), width: 0.9 }]), windows: [win(at([w / 2, d]), w * 0.55), win(at([w, d / 2]), Math.min(1.4, d * 0.3))] };
+        const l = planLayout(name, r, seed);
+        const label = `${name} ${deg}° seed ${seed}`;
+        check(r, l, label);
+        expect(blocking(r, l), label).toEqual([]);
+        const names = l.pieces.map((p) => p.piece.name).join(', ');
+        for (const m of must) expect(names, `${label}; fehlt: ${l.skipped.join(', ')}`).toMatch(m);
+      }
+  });
+  it('Waschtisch unter dem einzigen freien Fenster verliert nur den Spiegel', () => {
+    const r: Room = { ...room(box(2.2, 2.6), [{ at: [0.7, 0], width: 0.9 }]), windows: [win([1.1, 2.6], 2.2), win([0, 1.3], 2.6), win([2.2, 1.3], 2.6), win([1.7, 0], 1)] };
+    const l = planLayout('bad', r, 1);
+    const stand = l.pieces.find((p) => /Wasch/.test(p.piece.name))!;
+    expect(stand.piece.parts.some((p) => p.name.startsWith('Spiegel'))).toBe(false);
+    expect(stand.piece.parts.some((p) => p.name === 'Becken')).toBe(true);
   });
 });
 

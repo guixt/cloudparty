@@ -4,6 +4,7 @@ import { SITE_LIMITS, normalizeSite, polygonArea, polygonBounds, type SiteLevel,
 import type { Vec2 } from '../../../shared/freeform/types';
 import type { EntitySpec } from '../../../shared/types';
 import { getSite, saveSite } from '../../site/core/api';
+import { coveredShare, siteWithWindows } from '../../site/core/windows';
 import { INTENDED_KEY, isIntended, readIntended } from './overlap';
 import { DOOR_EDGE_DISTANCE, analyzeZone, makeShape, nearestEdge, type Shape, type ZoneReport } from './siteZone';
 import { wrapData } from './summary';
@@ -16,7 +17,7 @@ type Raw = Record<string, unknown>;
 const KIND_LABEL: Record<Kind, string> = { levels: 'Geschoss', zones: 'Zone', lines: 'Linie', openings: 'Öffnung' };
 const FIELDS: Record<Kind, readonly string[]> = {
   levels: ['id', 'name', 'floorY', 'height'],
-  zones: ['id', 'name', 'level', 'polygon', 'use', 'doors'],
+  zones: ['id', 'name', 'level', 'polygon', 'use', 'doors', 'windows'],
   lines: ['id', 'name', 'level', 'path', 'closed'],
   openings: ['id', 'name', 'levels', 'center', 'size', 'shape'],
 };
@@ -57,6 +58,7 @@ function zoneData(z: SiteZone, outline: boolean) {
     ecke: [r2(b.min[0]), r2(b.min[1])],
     ...(outline ? { polygon: z.polygon } : {}),
     ...(z.doors ? { doors: z.doors } : {}),
+    ...(z.windows ? { windows: z.windows } : {}),
   };
 }
 
@@ -101,6 +103,7 @@ function problemOf(kind: Kind, e: Raw, site: SiteSpec): string | null {
     if (e.polygon.some(far)) return `polygon liegt außerhalb von ±${max} m`;
     if (Math.abs(polygonArea(e.polygon)) < 1e-3) return 'polygon hat keine Fläche';
     if (e.doors !== undefined && !(Array.isArray(e.doors) && e.doors.every((d) => isObj(d) && isPoint(d.at) && !far(d.at)))) return 'doors muss aus {at: [x, z], width} bestehen';
+    if (e.windows !== undefined && !(Array.isArray(e.windows) && e.windows.every((w) => isObj(w) && isPoint(w.at) && !far(w.at)))) return 'windows muss aus {at: [x, z], width, sill, height} bestehen';
     return null;
   }
   if (kind === 'lines') {
@@ -194,6 +197,7 @@ function mergeEntries(m: Merge, kind: Kind, raw: unknown): void {
       const z = saved as unknown as SiteZone;
       if (selfCrossing(z.polygon)) m.notes.push(`${label}: der Umriss kreuzt sich selbst; prüfe die Reihenfolge der Punkte`);
       for (const door of z.doors ?? []) if (nearestEdge(door.at, z.polygon).d > DOOR_EDGE_DISTANCE) m.notes.push(`${label}: Tür bei ${pt(door.at)} liegt nicht am Rand der Zone`);
+      for (const w of z.windows ?? []) if (nearestEdge(w.at, z.polygon).d > DOOR_EDGE_DISTANCE) m.notes.push(`${label}: Fenster bei ${pt(w.at)} liegt nicht am Rand der Zone`);
     }
   });
 }
@@ -272,7 +276,26 @@ function strongest(list: { id: string; value: number }[], label: Label): { text:
   return [...out.values()];
 }
 
-function describeZone(rep: ZoneReport, label: Label, minPassage: number, brief: boolean): { text: string; problems: number } {
+/** Gehört ans Fenster oder verdeckt es kaum. */
+const WINDOW_FRIENDLY = /vorhang|vorhänge|gardine|rollo|jalousie|raffrollo|plissee|fenster|scheibe|glas|pflanze|stehlampe|dusche/i;
+function hiddenWindows(rep: ZoneReport, floorY: number, label: Label): string[] {
+  const groups = new Map<string, { text: string; parts: Shape[] }>();
+  for (const s of rep.contents) {
+    if (WINDOW_FRIENDLY.test(`${s.e.name ?? ''} ${s.e.groupName ?? ''}`)) continue;
+    const l = label(s.e.id);
+    const g = groups.get(l.key) ?? { text: l.text, parts: [] };
+    g.parts.push(s);
+    groups.set(l.key, g);
+  }
+  return (rep.zone.windows ?? []).flatMap((w) =>
+    [...groups.values()].flatMap((g) => {
+      const share = coveredShare(rep.zone, w, g.parts.map((s) => ({ points: s.hull, y0: s.minY - floorY, y1: s.maxY - floorY })));
+      return share > 0 ? [`- Fenster bei ${pt(w.at)} (${r2(w.width)} m breit, ab ${r2(w.sill)} m Höhe) zu ${Math.round(share * 100)} % durch ${g.text}`] : [];
+    }),
+  );
+}
+
+function describeZone(rep: ZoneReport, floorY: number, label: Label, minPassage: number, brief: boolean): { text: string; problems: number } {
   const lines: string[] = [];
   let problems = 0;
   const free = Math.max(0, rep.area - rep.occupied);
@@ -300,6 +323,11 @@ function describeZone(rep: ZoneReport, label: Label, minPassage: number, brief: 
     problems += into.length;
     lines.push(`Ragt von außen herein (${into.length}; bei Wänden: Umriss an die Wandinnenseite legen):`, ...rows(into.map((p) => `- ${p.text}: ${r2(p.value)} m²`), MAX_ROWS));
   }
+  const hidden = hiddenWindows(rep, floorY, label);
+  if (hidden.length > 0) {
+    problems += hidden.length;
+    lines.push(`Fenster verdeckt (${hidden.length}):`, ...rows(hidden, MAX_ROWS));
+  }
   if (rep.doors.length === 0) lines.push('Keine Türen im Bauplan: Durchgang nicht geprüft (doors mit site_set ergänzen).');
   for (const d of rep.doors) {
     const by = [...new Map(d.by.map((id) => [label(id).key, label(id).text])).values()].slice(0, 3).join(', ');
@@ -317,7 +345,7 @@ function describeZone(rep: ZoneReport, label: Label, minPassage: number, brief: 
 
 export const siteHandlers: Record<string, Handler> = registerHandlers({
   site_get(input, ctx) {
-    const site = getSite(ctx);
+    const site = siteWithWindows(ctx);
     if (site.levels.length + site.lines.length === 0 && !site.conventions) {
       if (input.level !== undefined || input.zone !== undefined) fail('Der Bauplan ist noch leer; lege ihn mit site_set an.');
       return ok('Der Bauplan ist noch leer. Lege mit site_set zuerst Geschosse, dann Zonen an.', 'Bauplan ist leer', false);
@@ -366,7 +394,7 @@ export const siteHandlers: Record<string, Handler> = registerHandlers({
   },
 
   check_zone(input, ctx) {
-    const site = getSite(ctx);
+    const site = siteWithWindows(ctx);
     const minPassage = input.min_passage === undefined ? PASSAGE_LIMITS.default : num(input.min_passage, 'min_passage', PASSAGE_LIMITS.min, PASSAGE_LIMITS.max);
     if ((input.zone === undefined) === (input.level === undefined)) fail(`Gib genau eines an: zone oder level.${site.zones.length > 0 ? ` Zonen: ${site.zones.slice(0, 20).map((z) => z.id).join(', ')}${site.zones.length > 20 ? ' …' : ''}.` : ' Der Bauplan hat noch keine Zonen (site_set).'}`);
     const zone = input.zone === undefined ? undefined : pick(site.zones, input.zone, 'Zone');
@@ -385,7 +413,7 @@ export const siteHandlers: Record<string, Handler> = registerHandlers({
     const parts = zones.map((z) => {
       const rep = analyzeZone(site, z, level, shapes, { minPassage, entities });
       const shown = rep.overlaps.filter((o) => !isIntended(entities, intended, o));
-      const d = describeZone({ ...rep, overlaps: shown }, label, minPassage, !zone);
+      const d = describeZone({ ...rep, overlaps: shown }, level.floorY, label, minPassage, !zone);
       problems += d.problems;
       return d;
     });

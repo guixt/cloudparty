@@ -9,9 +9,9 @@ import { pointInPolygon, polygonBounds, zoneToWorld, type SiteLevel, type SiteSp
 import { newEntityId, type EntitySpec, type Quat, type Vec3 } from '../../../shared/types';
 import { getLibrary } from '../../library';
 import { instantiateItem } from '../../library/logic';
-import { getSite } from '../../site/core/api';
+import { coveredShare, siteWithWindows } from '../../site/core/windows';
 import { LAYOUT_STYLES, TEMPLATE_NAMES, doorArea, planLayout, rectInPolygon, rectsOverlap, roomCenter, templateName, wallsOf, type Obstacle, type Part, type PlacedPiece, type Rect, type TemplateOptions } from '../../site/templates';
-import { edgeDistance } from '../../site/templates/geometry';
+import { edgeDistance, rectCorners } from '../../site/templates/geometry';
 import { createEntityFromPrefab } from '../../world/entities/prefabs';
 import { getRecipe } from '../notes/recipes';
 import { compassVector } from './anchors';
@@ -255,7 +255,7 @@ const vecText = (v: Vec3) => v.map(r2).join(', ');
 const sizeText = (b: Box) => `Maße: min [${vecText(b.min)}], max [${vecText(b.max)}] (m).`;
 const boxRect = (b: Box): Rect => ({ x: (b.min[0] + b.max[0]) / 2, z: (b.min[2] + b.max[2]) / 2, hw: (b.max[0] - b.min[0]) / 2, hd: (b.max[2] - b.min[2]) / 2, yaw: 0 });
 
-/** Warnungen: ragt aus dem Raum, steht vor einer Tür, höher als die Decke. */
+/** Warnungen: ragt aus dem Raum, steht vor einer Tür, verdeckt ein Fenster, höher als die Decke. */
 function roomWarnings(zone: SiteZone, level: SiteLevel, rect: Rect, box: Box): string {
   const out: string[] = [];
   if (!rectInPolygon(rect, zone.polygon)) out.push(`ragt aus der Zone „${zone.name}“`);
@@ -264,6 +264,7 @@ function roomWarnings(zone: SiteZone, level: SiteLevel, rect: Rect, box: Box): s
     const a = doorArea(d, walls);
     return !!a && rectsOverlap(rect, a.rect);
   })) out.push('steht im Türbereich');
+  if ((zone.windows ?? []).some((w) => coveredShare(zone, w, [{ points: rectCorners(rect), y0: box.min[1] - level.floorY, y1: box.max[1] - level.floorY }]) > 0)) out.push('verdeckt ein Fenster');
   if (box.max[1] > level.floorY + level.height + 0.01) out.push(`ist höher als das Geschoss (${r2(level.height)} m)`);
   return out.length > 0 ? ` ⚠ Achtung: ${out.join('; ')}.` : '';
 }
@@ -284,7 +285,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
   async place(input, ctx, counters) {
     const what = (['ref', 'source', 'library'] as const).filter((k) => input[k] !== undefined);
     if (what.length !== 1) fail('Gib genau eines von ref, source oder library an.');
-    const site = getSite(ctx);
+    const site = siteWithWindows(ctx);
     const zone = input.zone === undefined ? null : byIdOrName(site.zones, input.zone, 'zone');
     if (!zone && input.level === undefined) fail('zone fehlt (oder level mit at als Welt-[x, z]).');
     const level = zone ? levelOf(site, zone) : byIdOrName(site.levels, input.level, 'level');
@@ -370,7 +371,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
   },
 
   async layout(input, ctx, counters) {
-    const site = getSite(ctx);
+    const site = siteWithWindows(ctx);
     const zone = byIdOrName(site.zones, input.zone, 'zone');
     const level = levelOf(site, zone);
     const template = str(input.template, 'template', 120).trim();
@@ -430,7 +431,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
     }
 
     const name = templateName(template) ?? fail(`Unbekannte Vorlage „${template.slice(0, 40)}“. Möglich: ${TEMPLATE_NAMES.join(', ')}, recipe:<Name>, library:<id oder Name>.`);
-    const result = planLayout(name, { polygon: zone.polygon, doors: zone.doors ?? [], height: level.height, obstacles: obstaclesIn(ctx, zone, level, new Set(old)) }, seed, options);
+    const result = planLayout(name, { polygon: zone.polygon, doors: zone.doors ?? [], windows: zone.windows ?? [], height: level.height, obstacles: obstaclesIn(ctx, zone, level, new Set(old)) }, seed, options);
     if (result.pieces.length === 0) fail(`In „${zone.name}“ passt kein Möbel der Vorlage ${name}. Prüfe Maße, Türen und was schon im Raum steht (check_zone).`);
     const groups = result.pieces.map((p) => pieceEntities(p, zone, level.floorY));
     const made = groups.flat();
@@ -443,7 +444,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
     result.pieces.forEach((p, i) => byName.set(p.piece.name, [...(byName.get(p.piece.name) ?? []), groups[i][0].group as string]));
     const lines = [...byName].map(([n, ids]) => (ids.length > 2 ? `${ids.length}× ${n} (z. B. ${ids[0]})` : `${n}: ${ids.join(', ')}`));
     const parts = [
-      `„${zone.name}“ als ${name} möbliert (seed ${seed}): ${result.pieces.length} Möbel aus ${made.length} Teilen, Türen und Laufwege frei${result.notes.length > 0 ? `; ${result.notes.join(', ')}` : ''}.${old.length > 0 ? ` Vorher ${old.length} alte Teile entfernt.` : ''}${kept}`,
+      `„${zone.name}“ als ${name} möbliert (seed ${seed}): ${result.pieces.length} Möbel aus ${made.length} Teilen, Türen${zone.windows ? ', Fenster' : ''} und Laufwege frei${result.notes.length > 0 ? `; ${result.notes.join(', ')}` : ''}.${old.length > 0 ? ` Vorher ${old.length} alte Teile entfernt.` : ''}${kept}`,
       lines.join('\n'),
       ...(result.skipped.length > 0 ? [`Passte nicht und fehlt: ${result.skipped.join(', ')}.`] : []),
       ...((zone.doors ?? []).length === 0 ? ['Hinweis: Die Zone hat keine Türen im Bauplan; trage sie ein, sonst kann etwas davor stehen.'] : []),

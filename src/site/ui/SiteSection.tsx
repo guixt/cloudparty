@@ -5,6 +5,7 @@ import { SITE_EXTENSION_KEY, SITE_LIMITS, isEmptySite, normalizeSite, type SiteL
 import { Field, Section } from '../../build/fields';
 import { runtime } from '../../build/runtime';
 import type { GameContext } from '../../core/context';
+import { siteWithWindows } from '../core/windows';
 import { getSite, saveSite } from '../core/api';
 import { focusZone } from './focus';
 import { cssColor, formatArea, shownLevels, zoneColors } from './overlay.logic';
@@ -91,6 +92,8 @@ export function SiteSection({ ctx }: { ctx: GameContext }): JSX.Element | null {
   const { show, level: choice } = useStore(siteUi);
   /** Geöffneter Eintrag: „level:id“ oder „zone:id“. */
   const [editing, setEditing] = useState<string | null>(null);
+  // Mit den gebauten Fenstern; nur zum Anzeigen, gespeichert wird der reine Bauplan.
+  const windows = new Map(siteWithWindows(ctx).zones.map((z) => [z.id, z.windows?.length ?? 0]));
   const colors = useMemo(() => zoneColors(site), [site]);
 
   if (isEmptySite(site))
@@ -208,6 +211,9 @@ export function SiteSection({ ctx }: { ctx: GameContext }): JSX.Element | null {
                       <div className="site-edit">
                         <CommitField label="Name" testId="site-zone-name" maxLength={SITE_LIMITS.name} value={zone.name} onCommit={(v) => v && patchZone(zone.id, { name: v })} />
                         <CommitField label="Nutzung (z. B. bad, flur)" testId="site-zone-use" maxLength={SITE_LIMITS.use} value={zone.use ?? ''} onCommit={(v) => patchZone(zone.id, { use: v })} />
+                        <span className="cp-muted" data-testid="site-zone-openings">
+                          {count(zone.doors?.length ?? 0, 'Tür', 'Türen')}, {count(windows.get(zone.id) ?? 0, 'Fenster', 'Fenster')}
+                        </span>
                         <EditActions
                           question={`Zone „${zone.name}“ löschen?`}
                           onDelete={() => {

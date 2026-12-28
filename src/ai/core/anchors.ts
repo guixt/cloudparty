@@ -6,7 +6,8 @@
 import type { Vec3 } from '../../../shared/types';
 import type { ToolContext } from './tools';
 
-export const OPENINGS_KEY = 'cloudparty.ai.openings';
+export { OPENINGS_KEY } from '../../site/core/windows';
+import { OPENINGS_KEY } from '../../site/core/windows';
 const MAX_GROUPS = 200;
 
 export interface OpeningInfo {
