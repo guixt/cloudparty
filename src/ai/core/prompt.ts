@@ -54,7 +54,8 @@ Du planst nur. Ein günstigeres, schwächeres Modell führt jeden Knoten später
 2. Feste Maße und Koordinaten in Metern: Mittelpunkt oder Ecken, Höhen, Wandstärke, Farben als #RRGGBB, Material. Rechne ALLE Koordinaten und Abstände selbst aus (auch Öffnungen, Versätze, Höhen übereinander), der Ausführer soll nichts umrechnen müssen.
 3. Nummerierte Schritte mit dem genauen Werkzeug und seinen Parametern, zum Beispiel: „1. add_wall from [0,0] to [8,0], height 3, thickness 0.3, name Südwand, openings [{at 3, width 2, height 2.2}]“. Nenne Gruppen- und Objektnamen, auf die spätere Schritte aufbauen.
 4. Prüfung am Ende: wie der Ausführer das Ergebnis kontrolliert (zum Beispiel verify mit erwarteten Maßen, check_overlaps) und welche Zahlen herauskommen müssen.
-5. Was der Knoten für Nachfolger festhält: die Zusammenfassung für plan_complete_node (wichtige Maße, Gruppen-Namen).
+5. Bereich (scope: Zone, Geschoss oder Gruppe) und 2 bis 4 prüfbare Kriterien (acceptance), etwa „check_zone ohne Überschneidungen“ oder „Türöffnung 1 m breit“.
+6. Was der Knoten für Nachfolger festhält: die Zusammenfassung für plan_complete_node (wichtige Maße, Gruppen-Namen).
 Regeln: Höchstens etwa ${budget.toolCalls} Werkzeugaufrufe je Knoten, sonst teile den Knoten. Setze Abhängigkeiten (after oder key) richtig. Lege lange Pläne in Blöcken an (plan_create mit wenigen Knoten, der Rest per plan_add_node). Sei konkret statt allgemein, ohne Floskeln. Baue selbst nichts (keine Bauwerkzeuge); nach dem Plan antwortest du mit einem Satz.`;
 }
 
