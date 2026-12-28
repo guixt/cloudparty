@@ -304,7 +304,7 @@ async function stitch(a: string, b: string, width: number, height: number): Prom
 
 /**
  * Markiert die Meshes der Objekte farbig und gibt eine Funktion zurück, die alles zurücksetzt. Über Hilfs-Meshes statt
- * `renderOverlay`: das wirkt bei Instanzen nicht, und sein Shader ist bei der ersten Aufnahme noch nicht übersetzt.
+ * `renderOverlay`: das wirkt bei Instanzen nicht und folgt nicht dem Warten auf fertige Materialien (`scene.isReady`).
  */
 function highlightEntities(ctx: Pick<GameContext, 'scene' | 'entityNodes'>, ids: readonly string[]): () => void {
   const sources = ids.slice(0, 400).flatMap((id) => {
