@@ -1,10 +1,14 @@
 /**
  * MaterialSpec → PBR-Material. Hauptteile eines Prefabs ("main") werden von
  * `entity.material` eingefärbt, feste Teile behalten ihre eingebaute Farbe.
+ *
+ * Gleich aussehende Hauptteile teilen sich ein Material (`acquireMainMaterial`, siehe „Material-Pool“). Wer ein Material
+ * danach selbst verändert (Freiform, Klemmstein-Master, Spiegel-Baustein), nimmt `createMainMaterial` und bleibt privat.
  */
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { Material } from '@babylonjs/core/Materials/material';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Node } from '@babylonjs/core/node';
 import type { Scene } from '@babylonjs/core/scene';
@@ -144,7 +148,7 @@ export function applyMaterialSpec(mat: PBRMaterial, spec: MaterialSpec | undefin
   if (mat.albedoTexture && (meta.patternKey || !r.color)) mat.albedoColor = Color3.White();
 }
 
-/** Material für den Hauptteil eines Prefabs (folgt entity.material, auch später in place). */
+/** Privates Material für den Hauptteil eines Prefabs (folgt entity.material, auch später in place). */
 export function createMainMaterial(scene: Scene, name: string, spec: MaterialSpec | undefined, base: MaterialBase): PBRMaterial {
   const mat = new PBRMaterial(name, scene);
   mat.metadata = { cpMain: true, base } satisfies MainMeta;
@@ -168,16 +172,143 @@ export function createFixedMaterial(scene: Scene, name: string, color: string, o
   return mat;
 }
 
-/** Aktualisiert alle Hauptmaterialien unterhalb von `root` in place. */
+// ---------------------------------------------------------------------------
+// Material-Pool: gleiches Aussehen = ein Material, gezählt nach Besitzern (Entity-Wurzelknoten)
+// ---------------------------------------------------------------------------
+
+interface PoolEntry {
+  mat: PBRMaterial;
+  /** Schlüssel im Pool; null = privat (Echtzeit-Spiegel hängen ihre eigene Textur an das Material). */
+  key: string | null;
+  owners: Set<Node>;
+}
+interface Pool {
+  byKey: Map<string, PoolEntry>;
+  byOwner: Map<Node, Set<PoolEntry>>;
+}
+
+const pools = new WeakMap<Scene, Pool>();
+/** Bewusst nicht in `mat.metadata`: die Besitzer sind Knoten und dürfen nicht in Export oder Serialisierung geraten. */
+const entryOf = new WeakMap<Material, PoolEntry>();
+
+function poolOf(scene: Scene): Pool {
+  let pool = pools.get(scene);
+  if (!pool) pools.set(scene, (pool = { byKey: new Map(), byOwner: new Map() }));
+  return pool;
+}
+
+/** JSON mit sortierten Schlüsseln; nicht gesetzte Felder zählen nicht. */
+function canonical(value: object | undefined): string {
+  return JSON.stringify(Object.entries(value ?? {}).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+function poolKey(name: string, spec: MaterialSpec | undefined, base: MaterialBase): string | null {
+  return resolveMaterial(spec).mirror ? null : `${name}|${canonical(base)}|${canonical(spec)}`;
+}
+
+function createEntry(scene: Scene, key: string | null, name: string, spec: MaterialSpec | undefined, base: MaterialBase): PoolEntry {
+  const pool = poolOf(scene);
+  const entry: PoolEntry = { mat: createMainMaterial(scene, name, spec, base), key, owners: new Set() };
+  entryOf.set(entry.mat, entry);
+  if (key !== null) pool.byKey.set(key, entry);
+  // Auch wenn jemand anderes das Material entsorgt (z. B. die Szene), bleibt kein toter Eintrag zurück.
+  entry.mat.onDisposeObservable.addOnce(() => {
+    if (entry.key !== null && pool.byKey.get(entry.key) === entry) pool.byKey.delete(entry.key);
+    for (const owner of [...entry.owners]) forget(pool, entry, owner);
+    entryOf.delete(entry.mat);
+  });
+  return entry;
+}
+
+function attach(pool: Pool, entry: PoolEntry, owner: Node): void {
+  entry.owners.add(owner);
+  const own = pool.byOwner.get(owner);
+  if (own) own.add(entry);
+  else pool.byOwner.set(owner, new Set([entry]));
+}
+
+function forget(pool: Pool, entry: PoolEntry, owner: Node): void {
+  entry.owners.delete(owner);
+  const own = pool.byOwner.get(owner);
+  own?.delete(entry);
+  if (own?.size === 0) pool.byOwner.delete(owner);
+}
+
+function detach(pool: Pool, entry: PoolEntry, owner: Node): void {
+  forget(pool, entry, owner);
+  if (entry.owners.size === 0) disposeOwnMaterial(entry.mat);
+}
+
+/**
+ * Entsorgt ein Material samt eigener Texturen. Der Himmelsverlauf (für die ganze Szene geteilt) und die Spiegel-Textur
+ * (gehört der Spiegel-Verwaltung) sind nur geliehen und werden vorher gelöst.
+ */
+export function disposeOwnMaterial(mat: Material): void {
+  if (mat instanceof PBRMaterial && (entryOf.has(mat) || isFallbackEnvironment(mat.getScene(), mat.reflectionTexture))) mat.reflectionTexture = null;
+  mat.dispose(false, true);
+}
+
+/**
+ * Hauptmaterial aus dem Pool. `owner` ist der Wurzelknoten der Entity; er hält das Material, bis `releaseMaterials(owner)`
+ * es freigibt. Mehrfaches Holen durch denselben Besitzer zählt nur einmal.
+ */
+export function acquireMainMaterial(scene: Scene, owner: Node, name: string, spec: MaterialSpec | undefined, base: MaterialBase): PBRMaterial {
+  const pool = poolOf(scene);
+  const key = poolKey(name, spec, base);
+  const entry = (key !== null ? pool.byKey.get(key) : undefined) ?? createEntry(scene, key, name, spec, base);
+  attach(pool, entry, owner);
+  return entry.mat;
+}
+
+/** Gibt alle Pool-Materialien eines Besitzers frei; entsorgt wird nur, was niemand sonst benutzt. */
+export function releaseMaterials(owner: Node): void {
+  const pool = poolOf(owner.getScene());
+  for (const entry of [...(pool.byOwner.get(owner) ?? [])]) detach(pool, entry, owner);
+}
+
+/** Wird das Material vom Pool verwaltet (dann nie direkt entsorgen)? */
+export function isPooledMaterial(mat: Material): boolean {
+  return entryOf.has(mat);
+}
+
+/**
+ * Aktualisiert alle Hauptmaterialien unterhalb von `root`. Gehört ein Material nur dieser Entity, wird es in place geändert
+ * (Farbanimationen bleiben billig); ein geteiltes bleibt unberührt, und nur die Meshes dieser Entity wechseln.
+ */
 export function updateMainMaterials(root: Node, spec: MaterialSpec | undefined): void {
-  const seen = new Set<PBRMaterial>();
+  const users = new Map<PBRMaterial, AbstractMesh[]>();
   for (const mesh of root.getChildMeshes(false) as AbstractMesh[]) {
     const mat = mesh.material;
-    if (!(mat instanceof PBRMaterial) || seen.has(mat)) continue;
-    const meta = mat.metadata as MainMeta | null;
-    if (!meta?.cpMain) continue;
-    seen.add(mat);
-    applyMaterialSpec(mat, spec, meta.base);
+    if (!(mat instanceof PBRMaterial) || !(mat.metadata as MainMeta | null)?.cpMain) continue;
+    const list = users.get(mat);
+    if (list) list.push(mesh);
+    else users.set(mat, [mesh]);
+  }
+  for (const [mat, meshes] of users) {
+    const { base } = mat.metadata as MainMeta;
+    const entry = entryOf.get(mat);
+    if (!entry) {
+      applyMaterialSpec(mat, spec, base);
+      continue;
+    }
+    const pool = poolOf(mat.getScene());
+    const key = poolKey(mat.name, spec, base);
+    const owned = entry.owners.has(root);
+    if (owned && key !== null && key === entry.key) continue;
+    const hit = key !== null ? pool.byKey.get(key) : undefined;
+    // Ein früherer Spiegel kommt nicht in den Pool zurück: an ihm hängt noch die Spiegel-Textur.
+    const leavesMirror = entry.key === null && key !== null;
+    if (!hit && !leavesMirror && owned && entry.owners.size === 1) {
+      if (entry.key !== null) pool.byKey.delete(entry.key);
+      entry.key = key;
+      if (key !== null) pool.byKey.set(key, entry);
+      applyMaterialSpec(mat, spec, base);
+      continue;
+    }
+    const next = hit ?? createEntry(mat.getScene(), key, mat.name, spec, base);
+    attach(pool, next, root);
+    for (const mesh of meshes) mesh.material = next.mat;
+    if (owned) detach(pool, entry, root);
   }
 }
 
