@@ -257,6 +257,7 @@ export function TourSection({ ctx }: { ctx: GameContext }): JSX.Element {
               </select>
             </Field>
           </div>
+          <span className="cp-muted">Das Video nutzt die eingestellte Grafikstufe.</span>
           <div className="tour-buttons">
             <button type="button" className="cp-button cp-button-primary" data-testid="tour-video" disabled={!ready || working} onClick={save}>
               Als Video speichern

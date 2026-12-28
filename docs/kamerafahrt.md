@@ -9,7 +9,7 @@ Baumodus, nichts ausgewählt, Abschnitt „Kamerafahrten“ rechts:
 1. „Neue Fahrt“ anlegen, Ansicht einstellen, „Station hier setzen“, wiederholen. Oder eine Vorlage nehmen: „Rundflug“ (Bogen um die Bauten), „Alle Räume“ (je Raum des Bauplans eine Einstellung).
 2. „Ändern“ an einer Station: Fahrzeit, Haltezeit, Bildwinkel, Schnitt, Reihenfolge, „Aktuelle Ansicht übernehmen“. Klick auf die Station zeigt ihre Ansicht.
 3. „Prüfen“ meldet Fahrten durch Wände, enge Stellen, verstellten Blick und zu schnelle Schwenks und zeigt Vorschaubilder.
-4. „Als Video speichern“ lädt die Datei herunter. Der Tab muss so lange offen bleiben.
+4. „Als Video speichern“ lädt die Datei herunter. Der Tab muss so lange offen bleiben. Das Video nutzt die eingestellte Grafikstufe; für das beste Bild vorher „Hoch“ oder höher wählen, das Rechnen dauert dann nur länger.
 
 Die KI hat dafür `tour_get`, `tour_set`, `tour_template`, `tour_check` und `tour_export` (auch über Claude Desktop).
 
