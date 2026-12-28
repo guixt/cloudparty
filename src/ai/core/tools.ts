@@ -460,7 +460,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     const beforeStates = before ? new Map(before.order.map((id) => [id, start[id]?.state])) : null;
     const outcome = await handler(input, ctx, counters);
     if (before && (outcome.mutated || !outcome.ok)) stampAuthor(ctx, before.entities, undefined, !outcome.ok);
-    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || quiet) return outcome;
+    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || name === 'layout' || quiet) return outcome; // layout prüft selbst (Möbelabstände sind keine Spalten)
     // Nach dem Bauen: neue, verschobene oder umgeformte Objekte auf Überschneidungen, Spalten und Lage unter dem Boden prüfen.
     const after = ctx.store.getState();
     const changed: string[] = [];
