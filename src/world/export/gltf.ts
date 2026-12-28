@@ -13,9 +13,12 @@ import '@babylonjs/serializers/glTF/2.0/Extensions/KHR_materials_ior';
 import '@babylonjs/serializers/glTF/2.0/Extensions/KHR_materials_emissive_strength';
 import '@babylonjs/serializers/glTF/2.0/Extensions/KHR_texture_transform';
 import { GLTF2Export } from '@babylonjs/serializers/glTF/2.0/glTFSerializer';
+import type { SiteSpec } from '../../../shared/site';
 import type { EntitySpec } from '../../../shared/types';
 import { entityIdOf, type GameContext } from '../../core/context';
+import { getSite } from '../../site/core/api';
 import { isBuildOnly } from '../entities/parts';
+import { placeInSite } from './manifest';
 import { exportMaterialPlan } from './materialPlan';
 
 /** Entity-Arten ohne eigene Geometrie oder mit Effekten, die glTF nicht kennt. */
@@ -70,14 +73,17 @@ function restorePose(n: TransformNode, p: Pose): void {
   n.computeWorldMatrix(true);
 }
 
-/** Zusatzdaten je Knoten (landen in Blender als benutzerdefinierte Eigenschaften). */
-export function entityExtras(e: EntitySpec): Record<string, unknown> {
+/** Zusatzdaten je Knoten (landen in Blender als benutzerdefinierte Eigenschaften). Mit Bauplan auch Geschoss und Zone (ids). */
+export function entityExtras(e: EntitySpec, site?: SiteSpec): Record<string, unknown> {
+  const { level, zone } = site ? placeInSite(site, e) : {};
   return {
     cp_id: e.id,
     cp_ref: e.ref,
     ...(e.name ? { cp_name: e.name } : {}),
     ...(e.group ? { cp_group: e.group } : {}),
     ...(e.groupName ? { cp_group_name: e.groupName } : {}),
+    ...(level ? { cp_level: level } : {}),
+    ...(zone ? { cp_zone: zone } : {}),
     ...(e.material?.preset ? { cp_preset: e.material.preset } : {}),
     ...(e.script ? { cp_has_script: true } : {}),
     ...(e.media?.kind ? { cp_media: e.media.kind } : {}),
@@ -135,6 +141,14 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
   const { chosen, skipped } = selectExportEntities(all, options.ids);
   const byId = new Map(chosen.map((e) => [e.id, e]));
   const baseName = safeFileName(state.world.metadata.name);
+  const site = getSite(ctx);
+  // Je Entity einmal rechnen: Alle Kind-Netze tragen dieselben Zusatzdaten.
+  const extras = new Map<string, Record<string, unknown>>();
+  const extrasOf = (e: EntitySpec) => {
+    const known = extras.get(e.id) ?? entityExtras(e, site);
+    extras.set(e.id, known);
+    return known;
+  };
 
   // Material-Anpassung (Option B), danach sicher zurücksetzen.
   const snapshots = new Map<PBRMaterial, MaterialSnapshot>();
@@ -234,7 +248,7 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
         if (!entity) return undefined;
         const groupId = (metadata as { cpGroupNode?: string }).cpGroupNode;
         if (groupId) return { cp_group: groupId, ...(entity.groupName ? { cp_group_name: entity.groupName } : {}) };
-        return entityExtras(entity);
+        return extrasOf(entity);
       },
     });
     const file = Object.entries(data.files).find(([name]) => name.endsWith('.glb'));

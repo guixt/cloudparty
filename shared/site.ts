@@ -145,10 +145,15 @@ export function zoneToWorld(zone: Pick<SiteZone, 'polygon'>, at: Vec2): Vec2 {
   const { min } = polygonBounds(zone.polygon);
   return [min[0] + at[0], min[1] + at[1]];
 }
-/** Zone, in der ein Weltpunkt liegt (Geschoss nach Höhe, mit etwas Spielraum unter dem Boden), sonst undefined. */
+/**
+ * Zone, in der ein Weltpunkt liegt, sonst undefined. Bis 0,3 m unter dem Fußboden zählt noch dazu (Bodenplatten),
+ * aber nur, wenn der Punkt nicht im Luftraum einer Zone des Geschosses darunter liegt (dünne Decken).
+ */
 export function zoneAt(site: SiteSpec, pos: readonly [number, number, number]): SiteZone | undefined {
-  return site.zones.find((z) => {
-    const l = site.levels.find((q) => q.id === z.level);
-    return !!l && pos[1] >= l.floorY - 0.3 && pos[1] < l.floorY + l.height && pointInPolygon([pos[0], pos[2]], z.polygon);
-  });
+  const find = (below: number) =>
+    site.zones.find((z) => {
+      const l = site.levels.find((q) => q.id === z.level);
+      return !!l && pos[1] >= l.floorY - below && pos[1] < l.floorY + l.height && pointInPolygon([pos[0], pos[2]], z.polygon);
+    });
+  return find(0) ?? find(0.3);
 }

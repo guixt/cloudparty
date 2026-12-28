@@ -33,7 +33,7 @@ export const siteToolDefs: AiToolDefinition[] = [
   {
     name: 'site_set',
     description:
-      'Legt den Bauplan an oder ändert ihn teilweise. Einträge werden nach `id` zusammengeführt: eine bekannte id ändert nur die genannten Felder, eine neue id legt einen Eintrag an, alles andere bleibt. `remove` löscht nach id (kommt dieselbe id mehrfach vor: „zones:id“, „levels:id“, „lines:id“ oder „openings:id“; mit einem Geschoss fallen seine Zonen weg). Der Bauplan baut nichts und kennt kein Undo. Ungültige Einträge werden einzeln abgelehnt und mit Grund genannt, der Rest wird gespeichert.',
+      'Legt den Bauplan an oder ändert ihn teilweise. Einträge werden nach `id` zusammengeführt: eine bekannte id ändert nur die genannten Felder, eine neue id legt einen Eintrag an, alles andere bleibt. `remove` löscht nach id (kommt dieselbe id mehrfach vor: „zones:id“, „levels:id“, „lines:id“ oder „openings:id“; mit einem Geschoss fallen seine Zonen und Linien weg). Der Bauplan baut nichts und kennt kein Undo. Ungültige Einträge werden einzeln abgelehnt und mit Grund genannt, der Rest wird gespeichert.',
     input_schema: {
       type: 'object',
       properties: {

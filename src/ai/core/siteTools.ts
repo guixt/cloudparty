@@ -149,9 +149,11 @@ function removeIds(m: Merge, raw: unknown): void {
     else {
       const kind = kinds[0];
       const before = m.site;
-      m.site = normalizeSite({ ...before, [kind]: (before[kind] as { id: string }[]).filter((i) => i.id !== id) });
+      // Linien des Geschosses mitnehmen: ohne Geschoss gälten sie sonst für alle (wie im Abschnitt „Bauplan“).
+      const lineRest = kind === 'levels' ? { lines: before.lines.filter((l) => l.level !== id) } : {};
+      m.site = normalizeSite({ ...before, ...lineRest, [kind]: (before[kind] as { id: string }[]).filter((i) => i.id !== id) });
       m.removed.push(`${KIND_LABEL[kind]} ${id}`);
-      // Mit einem Geschoss fallen seine Zonen und Öffnungen weg.
+      // Mit einem Geschoss fallen seine Zonen, Linien und Öffnungen weg.
       const lost = KINDS.filter((k) => k !== kind).flatMap((k) => (before[k] as { id: string }[]).filter((i) => !m.site[k].some((q) => q.id === i.id)).map((i) => `${KIND_LABEL[k]} ${i.id}`));
       if (lost.length > 0) m.notes.push(`Mit Geschoss ${id} entfernt: ${lost.slice(0, 12).join(', ')}${lost.length > 12 ? ` und ${lost.length - 12} weitere` : ''}`);
     }
