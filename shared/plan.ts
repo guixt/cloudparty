@@ -11,6 +11,9 @@
  *   wiederholt werden), disabled (wird übersprungen und blockiert nichts).
  *   queued und running sind flüchtig: beim Laden einer Welt werden sie zu open.
  * - `result` verknüpft einen fertigen Knoten mit dem, was er gebaut hat (Objekt-ids, optional Gruppe, Kurztext).
+ * - `scope` sagt, wo der Knoten baut (Zone/Geschoss aus dem Bauplan `shared/site.ts`, Quader, Gruppe); `acceptance` sind freie
+ *   Abnahmekriterien. Ein Knoten mit Kriterien wird nur „done“, wenn jedes einzeln bestätigt ist, sonst „partial“.
+ *   Beide Felder sind optional; Pläne ohne sie bleiben unverändert.
  * - Alle Texte sind Daten: die KI bekommt sie nur umrahmt (wrapData), nie als Anweisung.
  */
 
@@ -24,6 +27,9 @@ export const PLAN_LIMITS = {
   notes: 6000,
   summary: 400,
   resultEntities: 300,
+  acceptance: 10,
+  criterion: 200,
+  scopeText: 80,
 } as const;
 
 /** Länge der Notizen in Plan-Übersichten und bei Vorgängern (Zeichen). */
@@ -32,10 +38,31 @@ const NOTES_PREVIEW = 400;
 export const PLAN_STATUSES = ['open', 'queued', 'running', 'done', 'partial', 'failed', 'disabled'] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
+/** Ergebnis der Prüfung eines Abnahmekriteriums; `criterion` = Nummer ab 1. */
+export interface PlanCheck {
+  criterion: number;
+  ok: boolean;
+  note?: string;
+}
+
 export interface PlanResult {
   entityIds: string[];
   group?: string;
   summary: string;
+  /** Gemeldete Prüfungen der Abnahmekriterien (nach Nummer sortiert, je Kriterium höchstens eine). */
+  checks?: PlanCheck[];
+}
+
+/** Bereich eines Knotens: alle Angaben optional, mindestens eine ist gesetzt. */
+export interface PlanScope {
+  /** Zonen-id aus dem Bauplan (`SiteZone.id`). */
+  zone?: string;
+  /** Geschoss-id aus dem Bauplan (`SiteLevel.id`). */
+  level?: string;
+  /** Quader in Weltkoordinaten: [kleinste Ecke, größte Ecke]. */
+  bbox?: [[number, number, number], [number, number, number]];
+  /** Gruppenname oder Gruppen-id. */
+  group?: string;
 }
 
 export interface PlanNode {
@@ -46,6 +73,10 @@ export interface PlanNode {
   status: PlanStatus;
   /** Eigene Kurzkennung der KI (z. B. „n07“), damit sie sich später darauf beziehen kann. */
   key?: string;
+  /** Wo der Knoten baut. */
+  scope?: PlanScope;
+  /** Abnahmekriterien (nie leer; fehlt, wenn es keine gibt). */
+  acceptance?: string[];
   /** Position im Editor (Pixel, ungezoomt). */
   x: number;
   y: number;
@@ -67,6 +98,50 @@ export interface PlanSpec {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const clipText = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1e5, Math.min(1e5, v)) : fallback);
+
+/** Text auf eine Zeile bringen (der Editor zeigt ein Kriterium je Zeile). */
+const oneLine = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max).trim() : '');
+
+const point = (v: unknown): [number, number, number] | null =>
+  Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === 'number' && Number.isFinite(c)) ? [num(v[0], 0), num(v[1], 0), num(v[2], 0)] : null;
+
+/** Bereinigt einen Bereich; undefined, wenn nichts Brauchbares übrig bleibt. */
+export function normalizeScope(raw: unknown): PlanScope | undefined {
+  if (!isObj(raw)) return undefined;
+  const out: PlanScope = {};
+  for (const key of ['zone', 'level', 'group'] as const) {
+    const text = oneLine(raw[key], PLAN_LIMITS.scopeText);
+    if (text) out[key] = text;
+  }
+  if (Array.isArray(raw.bbox) && raw.bbox.length === 2) {
+    const a = point(raw.bbox[0]);
+    const b = point(raw.bbox[1]);
+    if (a && b) out.bbox = [[Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])], [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]];
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Bereinigt eine Kriterienliste (einzeilig, gekürzt, ohne Leere). */
+export function normalizeAcceptance(raw: unknown): string[] {
+  return (Array.isArray(raw) ? raw : []).map((c) => oneLine(c, PLAN_LIMITS.criterion)).filter(Boolean).slice(0, PLAN_LIMITS.acceptance);
+}
+
+/** Bereinigt Prüfungen: nur Nummern 1…count, je Kriterium eine (widersprechen sich zwei, gilt „nicht ok“). */
+export function normalizeChecks(raw: unknown, count: number): PlanCheck[] {
+  const byNumber = new Map<number, PlanCheck>();
+  for (const c of Array.isArray(raw) ? raw : []) {
+    if (!isObj(c) || typeof c.criterion !== 'number' || !Number.isInteger(c.criterion) || c.criterion < 1 || c.criterion > count) continue;
+    if (byNumber.get(c.criterion)?.ok === false) continue;
+    const note = oneLine(c.note, PLAN_LIMITS.criterion);
+    byNumber.set(c.criterion, { criterion: c.criterion, ok: c.ok === true, ...(note ? { note } : {}) });
+  }
+  return [...byNumber.values()].sort((a, b) => a.criterion - b.criterion);
+}
+
+/** Nummern (ab 1) der Abnahmekriterien, die nicht als erfüllt bestätigt sind. */
+export function openCriteria(acceptance: readonly string[] | undefined, checks: readonly PlanCheck[] | undefined): number[] {
+  return (acceptance ?? []).map((_, i) => i + 1).filter((nr) => !checks?.some((c) => c.criterion === nr && c.ok));
+}
 
 /** Kantenliste ohne Zyklus? (Kahn). */
 export function hasCycle(nodeIds: string[], edges: PlanEdge[]): boolean {
@@ -164,11 +239,17 @@ export function normalizePlans(raw: unknown, options: { resetTransient?: boolean
         y: num(n.y, 0),
         ...(typeof n.key === 'string' && n.key ? { key: n.key.slice(0, 40) } : {}),
       };
+      const scope = normalizeScope(n.scope);
+      if (scope) node.scope = scope;
+      const acceptance = normalizeAcceptance(n.acceptance);
+      if (acceptance.length > 0) node.acceptance = acceptance;
       if (isObj(n.result)) {
+        const checks = normalizeChecks(n.result.checks, acceptance.length);
         node.result = {
           entityIds: (Array.isArray(n.result.entityIds) ? n.result.entityIds : []).filter((x): x is string => typeof x === 'string').slice(0, PLAN_LIMITS.resultEntities),
           summary: clipText(n.result.summary, PLAN_LIMITS.summary),
           ...(typeof n.result.group === 'string' ? { group: n.result.group.slice(0, 80) } : {}),
+          ...(checks.length > 0 ? { checks } : {}),
         };
       }
       nodes.push(node);
@@ -198,6 +279,11 @@ export function compactPlan(plan: PlanSpec, only?: string): Record<string, unkno
       status: n.status,
       // Ausführliche Bauanleitungen nur für den Knoten selbst voll; Übersichten und Vorgänger gekürzt (spart Tokens).
       ...(n.notes ? { notizen: n.id === only ? n.notes : clipText(n.notes, NOTES_PREVIEW) } : {}),
+      ...(n.scope ? { bereich: n.scope } : {}),
+      // Kriterien nummeriert für den Knoten selbst, sonst nur die Anzahl; offen = noch nicht als erfüllt bestätigt.
+      ...(n.acceptance ? { abnahme: n.id === only ? n.acceptance.map((c, i) => `${i + 1}. ${c}`) : n.acceptance.length } : {}),
+      ...(n.acceptance && n.result ? { abnahme_offen: openCriteria(n.acceptance, n.result.checks) } : {}),
+      ...(n.id === only && n.result?.checks ? { pruefungen: n.result.checks } : {}),
       ...(n.result ? { ergebnis: { objekte: n.result.entityIds.length, gruppe: n.result.group, text: n.result.summary, ids: n.result.entityIds.slice(0, 40) } } : {}),
       nach: plan.edges.filter((e) => e.to === n.id).map((e) => e.from),
     })),

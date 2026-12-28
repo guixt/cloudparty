@@ -3,7 +3,8 @@
  * (Renderreihenfolge-Gruppe 1, ohne Tiefenschreiben), als Build-Marker (`buildOnly`) markiert: nicht exportiert,
  * nicht als Objekt gewählt. Ziehen mit der linken Maustaste verschiebt den Punkt:
  * - Sweep: horizontale Ebene durch den Punkt; Drehkörper: Ebene der Profilachse (lokale X/Y der Entity);
- * - Fläche: Ebene parallel zur Kamera, mit gehaltener Shift-Taste horizontal.
+ * - Extrusion: Ebene des Umrisses (Umriss- und Lochpunkte);
+ * - Fläche, Rohr, Übergang: Ebene parallel zur Kamera, mit gehaltener Shift-Taste horizontal.
  * Der State wird beim Ziehen transient geschrieben, am Ende einmal dauerhaft (ein Undo-Schritt).
  */
 import { Color3 } from '@babylonjs/core/Maths/math.color';
@@ -11,7 +12,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
-import { FREEFORM_REF, type FreeformState } from '../../../shared/freeform';
+import { FREEFORM_KINDS, FREEFORM_REF, type FreeformKind, type FreeformState } from '../../../shared/freeform';
 import type { Vec3 } from '../../../shared/types';
 import type { GameContext } from '../../core/context';
 import { markBuildOnly } from '../../world/entities/parts';
@@ -86,8 +87,7 @@ export class FreeformHandles {
     if (s.mode !== 'build' || s.selectedIds.length !== 1) return null;
     const e = s.entities[s.selectedIds[0]];
     if (!e || e.ref !== FREEFORM_REF || typeof e.state !== 'object' || e.state === null) return null;
-    const kind = (e.state as { kind?: unknown }).kind;
-    if (kind !== 'sweep' && kind !== 'lathe' && kind !== 'patch') return null;
+    if (!FREEFORM_KINDS.includes((e.state as { kind?: unknown }).kind as FreeformKind)) return null;
     return { id: e.id, state: e.state as unknown as FreeformState };
   }
 
@@ -231,7 +231,7 @@ export class FreeformHandles {
     const world: Vec3 = [hit[0] + drag.offset[0], hit[1] + drag.offset[1], hit[2] + drag.offset[2]];
     const step = buildState.getState().snap ? SNAP_POSITION : 0;
     const base = this.ctx.store.getState().entities[id].state as unknown as FreeformState;
-    // Beim Sweep bleibt die Höhe (y) des Griffs unverändert; applyHandle liest nur x/z.
+    // Bei Sweep und Extrusion bleibt die Höhe (y) des Griffs unverändert; applyHandle liest nur x/z.
     const next = applyHandle(base, drag.handle.ref, worldToLocal(entity.transform, world), step);
     if (!next) return; // ungültig: Bewegung nicht übernehmen
     drag.world = world;

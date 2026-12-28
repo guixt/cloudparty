@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
 import { listPlans } from '../../plan/core/api';
+import { emptySite } from '../../../shared/site';
+import { saveSite } from '../../site/core/api';
 import { isQueueable, isRunnable, runOrder } from '../../../shared/plan';
 import { buildSystemPrompt } from './prompt';
 import { executeTool, type RunCounters, type ToolContext } from './tools';
@@ -270,5 +272,68 @@ describe('Pläne nachträglich verbinden und bearbeiten', () => {
     expect(listPlans(t.ctx)).toHaveLength(1);
     expect((await t.run('plan_edit', { plan: plan.id, delete: true })).ok).toBe(true);
     expect(listPlans(t.ctx)).toHaveLength(0);
+  });
+});
+
+describe('Bereich und Abnahme in den Plan-Werkzeugen', () => {
+  const prepare = async () => {
+    const t = setup();
+    saveSite(t.ctx, { ...emptySite(), levels: [{ id: 'eg', name: 'Erdgeschoss', floorY: 0, height: 3 }], zones: [{ id: 'z1', name: 'Bad', level: 'eg', polygon: [[0, 0], [3, 0], [3, 2]] }] });
+    const r = await t.run('plan_create', { title: 'Haus', nodes: [{ id: 'a', title: 'Bad bauen', scope: { zone: 'bad', level: 'og' }, acceptance: ['Tür frei', 'Boden bündig'] }, { id: 'b', title: 'Flur', after: ['a'] }] });
+    const plan = listPlans(t.ctx)[0];
+    return { ...t, r, plan, first: () => listPlans(t.ctx)[0].nodes[0], base: { plan: plan.id, node: plan.nodes[0].id } };
+  };
+
+  it('plan_create löst Zonennamen auf, meldet Unbekanntes; plan_get zeigt beides', async () => {
+    const t = await prepare();
+    expect(t.first().scope).toEqual({ zone: 'z1', level: 'og' });
+    expect(t.r.content).toContain('Geschoss „og“ gibt es im Bauplan (noch) nicht');
+    const one = await t.run('plan_get', t.base);
+    expect(one.content).toContain('2. Boden bündig');
+    expect(one.content).toContain('"bereich"');
+    expect((await t.run('plan_get', { plan: t.plan.id })).content).toContain('"abnahme":2');
+  });
+
+  it('ohne checks nur teilweise fertig; Nachreichen erhält die Objekte und macht fertig', async () => {
+    const t = await prepare();
+    await t.run('add_entity', { ref: 'EntitySpec.box', position: [0, 0.5, 0] });
+    const id = t.store.getState().order.at(-1)!;
+    const r = await t.run('plan_complete_node', { ...t.base, summary: 'Bad 3 x 2', entity_ids: [id] });
+    expect(r.ok).toBe(true);
+    expect(r.content).toContain('2 von 2 Kriterien');
+    expect(t.first().status).toBe('partial');
+
+    const bad = await t.run('plan_complete_node', { ...t.base, summary: 'Bad 3 x 2', status: 'done', checks: [{ criterion: 1, ok: true }, { criterion: 2, ok: false, note: '2 cm zu hoch' }] });
+    expect(bad.content).toContain('Boden bündig – nicht erfüllt: 2 cm zu hoch');
+    expect(bad.content).not.toContain('1. Tür frei');
+    expect(t.first().status).toBe('partial');
+
+    const good = await t.run('plan_complete_node', { ...t.base, checks: [{ criterion: 1, ok: true }, { criterion: 2, ok: true }] });
+    expect(good.content).toContain('als fertig');
+    expect(t.first()).toMatchObject({ status: 'done', result: { entityIds: [id], summary: 'Bad 3 x 2' } });
+  });
+
+  it('partial bleibt partial, auch wenn alle Kriterien erfüllt sind; falsche checks sind ein Fehler', async () => {
+    const t = await prepare();
+    await t.run('plan_complete_node', { ...t.base, summary: 's', status: 'partial', checks: [{ criterion: 1, ok: true }, { criterion: 2, ok: true }] });
+    expect(t.first().status).toBe('partial');
+    expect((await t.run('plan_complete_node', { ...t.base, summary: 's', checks: 'ja' })).ok).toBe(false);
+  });
+
+  it('plan_update_node, plan_add_node und plan_edit setzen und entfernen die Felder', async () => {
+    const t = await prepare();
+    await t.run('plan_update_node', { ...t.base, title: 'Bad neu' });
+    expect(t.first().acceptance).toHaveLength(2);
+    await t.run('plan_update_node', { ...t.base, scope: {}, acceptance: [] });
+    expect(t.first().scope).toBeUndefined();
+    expect(t.first().acceptance).toBeUndefined();
+    await t.run('plan_add_node', { plan: t.plan.id, title: 'Dach', scope: { group: 'Dach' }, acceptance: ['dicht'] });
+    expect(listPlans(t.ctx)[0].nodes[2]).toMatchObject({ scope: { group: 'Dach' }, acceptance: ['dicht'] });
+
+    const nodes = [{ node: 'a', acceptance: ['x'] }, { node: 'b', scope: { zone: 'z1' } }];
+    expect((await t.run('plan_edit', { plan: t.plan.id, nodes: [...nodes, { node: 'nix', acceptance: ['y'] }] })).ok).toBe(false);
+    expect(t.first().acceptance).toBeUndefined();
+    expect((await t.run('plan_edit', { plan: t.plan.id, nodes })).ok).toBe(true);
+    expect(listPlans(t.ctx)[0].nodes.map((n) => [n.acceptance, n.scope])).toEqual([[['x'], undefined], [undefined, { zone: 'z1' }], [['dicht'], { group: 'Dach' }]]);
   });
 });

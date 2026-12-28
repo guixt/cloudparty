@@ -53,4 +53,22 @@ describe('FreeformHandles', () => {
     scene.dispose();
     engine.dispose();
   });
+
+  it('Griffe der neueren Arten; runder Quader hat keine', () => {
+    const { scene, store, handles, engine } = setup();
+    store.getState().setMode('build');
+    store.getState().select('ff1');
+    const set = (state: Record<string, unknown>) => store.getState().updateEntity('ff1', { state }, { source: 'local' });
+    set({ kind: 'extrude', outline: [{ p: [0, 0] }, { p: [4, 0] }, { p: [4, 3] }, { p: [0, 3] }], holes: [[{ p: [1, 1] }, { p: [2, 1] }, { p: [2, 2] }]], height: 0.2 });
+    expect(handles.count()).toBe(7);
+    set({ kind: 'tube', path: [[0, 0, 0], [0, 1, 0]], radius: 0.05 });
+    expect(handles.count()).toBe(2);
+    set({ kind: 'rbox', size: [1, 1, 1], radius: 0.1 });
+    expect(handles.count()).toBe(0);
+    set({ kind: 'loft', sections: [{ at: [0, 0, 0], shape: 'circle', size: [1, 1] }, { at: [0, 1, 0], shape: 'circle', size: [1, 1] }] });
+    expect(handles.count()).toBe(2);
+    handles.dispose();
+    scene.dispose();
+    engine.dispose();
+  });
 });
