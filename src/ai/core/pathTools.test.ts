@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FREEFORM_REF } from '../../../shared/freeform';
 import { PATHS_EXTENSION_KEY } from '../../../shared/aiTools/paths';
+import { emptySite } from '../../../shared/site';
+import { saveSite } from '../../site/core/api';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
 import { executeTool, type RunCounters, type ToolContext } from './tools';
@@ -13,7 +15,7 @@ function setup() {
   const counters: RunCounters = { toolCalls: 0, newEntities: 0, removals: 0 };
   const run = (name: string, input: unknown) => executeTool(name, input, ctx, counters);
   const freeforms = () => Object.values(store.getState().entities).filter((e) => e.ref === FREEFORM_REF);
-  return { store, counters, run, freeforms };
+  return { store, ctx, counters, run, freeforms };
 }
 
 describe('offset_path', () => {
@@ -73,5 +75,47 @@ describe('add_path_band', () => {
     const r = await run('add_path_band', { path: [{ p: [0, 0], bulge: 2 }, { p: [8, 0] }], width: 1.5, height: 0.05 });
     expect(r.ok).toBe(true);
     expect(freeforms()).toHaveLength(1);
+  });
+});
+
+describe('path_name in anderen Werkzeugen', () => {
+  const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  const named = (t: ReturnType<typeof setup>, group: string) => Object.values(t.store.getState().entities).filter((e) => e.groupName === group);
+
+  it('array folgt einer geschlossenen Linie samt Schlussstück, ohne doppeltes Teil', async () => {
+    const t = setup();
+    await t.run('add_path_band', { path: square, closed: true, width: 1, name: 'Ring' });
+    const r = await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path_name: 'Ring', count: 8, name: 'Pfosten' });
+    expect(r.ok && r.content).toContain('geschlossen, Abstand 5 m');
+    const pos = named(t, 'Pfosten').map((e) => [e.transform.pos[0], e.transform.pos[2]]);
+    const want = [[0, 0], [5, 0], [10, 0], [10, 5], [10, 10], [5, 10], [0, 10], [0, 5]];
+    expect(pos).toHaveLength(8);
+    pos.forEach((p, i) => p.forEach((v, k) => expect(v).toBeCloseTo(want[i][k], 6)));
+  });
+
+  it('array: path + closed passt spacing an; offen bleibt der Abstand genau', async () => {
+    const t = setup();
+    const r = await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: square, closed: true, spacing: 3.2, name: 'Zu' });
+    expect(r.ok && r.content).toContain('Abstand 3.08 m');
+    expect(named(t, 'Zu')).toHaveLength(13);
+    await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: square, spacing: 3.2, name: 'Offen' });
+    expect(named(t, 'Offen')).toHaveLength(10);
+    expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: [[0, 0], [5, 0]], closed: true, count: 3 })).ok).toBe(false);
+    expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path: square, path_name: 'Zu', count: 3 })).ok).toBe(false);
+  });
+
+  it('nimmt Linien aus dem Bauplan nach id oder Name; Mauer, Geländer und Säulengang auch', async () => {
+    const t = setup();
+    const path = square.map((p) => ({ p: p as [number, number] }));
+    saveSite(t.ctx, { ...emptySite(), lines: [{ id: 'kante', name: 'Dachkante', path, closed: true }] });
+    expect((await t.run('array', { ref: 'EntitySpec.box', pattern: 'path', path_name: 'Dachkante', count: 4, name: 'A' })).ok).toBe(true);
+    expect((await t.run('add_railing', { path_name: 'kante', name: 'G' })).ok).toBe(true);
+    expect((await t.run('add_colonnade', { path_name: 'kante', spacing: 5, name: 'S' })).ok).toBe(true);
+    expect(named(t, 'S')).toHaveLength(8);
+    expect((await t.run('add_curved_wall', { path_name: 'kante', height: 1, name: 'M' })).ok).toBe(true);
+    expect(named(t, 'M')[0].state).toMatchObject({ kind: 'sweep', closedPath: true });
+    const bad = await t.run('add_railing', { path_name: 'nix' });
+    expect(!bad.ok && bad.content).toContain('Dachkante (kante)');
+    expect((await t.run('add_railing', {})).ok).toBe(false);
   });
 });

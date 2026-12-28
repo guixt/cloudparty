@@ -3,7 +3,7 @@
  * Die Rechnung steckt in buildGeometry.ts; hier werden Eingaben geprüft und Objekte angelegt.
  */
 import { AI_LIMITS } from '../../../shared/aiTools';
-import { FREEFORM_LIMITS, FREEFORM_REF, type PathPoint } from '../../../shared/freeform';
+import { FREEFORM_REF } from '../../../shared/freeform';
 import { buildPolyline } from '../../../shared/freeform/path';
 import { BRICK_REF, brickSize, brickState } from '../../../shared/bricks';
 import { DEFAULT_ISLAND, newEntityId, type EntitySpec, type Quat, type Vec3 } from '../../../shared/types';
@@ -31,6 +31,8 @@ import { mediaKindOfRef, boardSize } from '../../world/media/helpers';
 import { wrapData } from './summary';
 import { describeOpening, nameOpenings, openingsOfGroup, saveOpenings, type OpeningInfo } from './anchors';
 import { applyCommon, coord, reserveEntities, fail, getEntityOrGroup, resolveTargets, num, obj, ok, opts, str, vec, type Handler, type RunCounters, type ToolContext } from './tools';
+import { sampleAt, yawAlong } from './generatorGeometry';
+import { centerline } from './pathTools';
 import { registerHandlers } from './registry';
 
 const MAX_WALL_PIECES = 100;
@@ -123,18 +125,6 @@ function membersOf(ctx: ToolContext, e: EntitySpec): EntitySpec[] {
 
 const COMMON_KEYS = ['material', 'physics', 'particles', 'state', 'scale', 'rotation_degrees'] as const;
 
-/** Pfadpunkte: [x, z] oder {p: [x, z], bulge}. */
-function pathPoints(v: unknown): PathPoint[] {
-  if (!Array.isArray(v) || v.length < 2) return fail('path muss mindestens 2 Punkte haben ([x, z] oder {p: [x, z], bulge}).');
-  if (v.length > FREEFORM_LIMITS.maxPoints) fail(`path hat höchstens ${FREEFORM_LIMITS.maxPoints} Punkte.`);
-  return v.map((q, i) => {
-    if (Array.isArray(q)) return { p: xz(q, `path[${i}]`) };
-    const o = obj(q, `path[${i}]`);
-    const bulge = o.bulge === undefined ? 0 : num(o.bulge, `path[${i}].bulge`, -AI_LIMITS.maxCoordinate, AI_LIMITS.maxCoordinate);
-    return { p: xz(o.p, `path[${i}].p`), bulge };
-  });
-}
-
 /** Kleiner reproduzierbarer Zufallsgenerator (mulberry32). */
 function seededRandom(seed: number): () => number {
   let a = seed >>> 0;
@@ -147,43 +137,39 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-/** Positionen entlang eines Grundriss-Pfades (mit Bögen): gleichmäßig nach `spacing` oder `count`; `align: 'tangent'` dreht die lokale X-Achse in Laufrichtung. */
-export function pathArrayItems(input: Record<string, unknown>): ArrayItem[] {
-  const poly = buildPolyline(pathPoints(input.path), { segments: 48 });
+/**
+ * Positionen entlang eines Grundriss-Pfades (`path` oder `path_name`, mit Bögen): gleichmäßig nach `spacing` oder `count`;
+ * `align: 'tangent'` dreht die lokale X-Achse in Laufrichtung. Geschlossene Linien werden samt Schlussstück ringsum gleichmäßig
+ * belegt (spacing dafür leicht angepasst), ohne doppeltes Teil am Anfang.
+ */
+function pathArrayItems(input: Record<string, unknown>, ctx: ToolContext): { items: ArrayItem[]; note: string } {
+  const { path, closed } = centerline(input, ctx);
+  const poly = buildPolyline(path, { closed, segments: 48 });
   if (poly.total < 0.01) return fail('path ist zu kurz.');
   const y = input.y === undefined ? 0 : num(input.y, 'y', -AI_LIMITS.maxCoordinate, AI_LIMITS.maxCoordinate);
   const align = input.align === undefined ? 'tangent' : input.align === 'tangent' || input.align === 'none' ? input.align : (fail('align muss tangent oder none sein.') as never);
-  let dists: number[];
+  let n: number;
+  let step: number;
   if (input.spacing !== undefined) {
     if (input.count !== undefined) fail('Gib bei pattern path entweder spacing oder count an, nicht beides.');
     const s = num(input.spacing, 'spacing', 0.05, AI_LIMITS.maxCoordinate);
-    const n = Math.floor(poly.total / s + 1e-6) + 1;
+    n = closed ? Math.max(2, Math.round(poly.total / s)) : Math.floor(poly.total / s + 1e-6) + 1;
     if (n > MAX_ARRAY_ITEMS) fail(`Zu viele Teile (${n} bei ${s} m Abstand auf ${round(poly.total)} m, höchstens ${MAX_ARRAY_ITEMS}).`);
-    dists = Array.from({ length: n }, (_, i) => i * s);
+    step = closed ? poly.total / n : s;
   } else {
-    const n = Math.round(num(input.count, 'count', 2, MAX_ARRAY_ITEMS));
-    dists = Array.from({ length: n }, (_, i) => (poly.total * i) / (n - 1));
+    n = Math.round(num(input.count, 'count', 2, MAX_ARRAY_ITEMS));
+    step = poly.total / (closed ? n : n - 1);
   }
   const jitter = input.jitter === undefined ? 0 : num(input.jitter, 'jitter', 0, 10);
   const rand = seededRandom(input.seed === undefined ? 1 : Math.round(num(input.seed, 'seed', 0, 2 ** 31)));
-  const { pts, cum } = poly;
-  let seg = 0;
-  return dists.map((d) => {
-    while (seg < pts.length - 2 && cum[seg + 1] < d) seg++;
-    const a = pts[seg];
-    const b = pts[seg + 1];
-    const len = cum[seg + 1] - cum[seg] || 1;
-    const t = Math.min(1, Math.max(0, (d - cum[seg]) / len));
-    let x = a[0] + (b[0] - a[0]) * t;
-    let z = a[1] + (b[1] - a[1]) * t;
-    if (jitter > 0) {
-      x += (rand() * 2 - 1) * jitter;
-      z += (rand() * 2 - 1) * jitter;
-    }
-    // Drehung um yaw bringt +X auf (cos yaw, -sin yaw): so zeigt die lokale X-Achse in Laufrichtung
-    const yawDeg = align === 'tangent' ? Math.atan2(-(b[1] - a[1]), b[0] - a[0]) / DEG : 0;
-    return { pos: [x, y, z] as Vec3, yawDeg: Math.abs(yawDeg) < 1e-9 ? 0 : yawDeg };
+  const items = Array.from({ length: n }, (_, i): ArrayItem => {
+    const { p, t } = sampleAt(poly, i * step);
+    const dx = jitter > 0 ? (rand() * 2 - 1) * jitter : 0;
+    const dz = jitter > 0 ? (rand() * 2 - 1) * jitter : 0;
+    const yawDeg = align === 'tangent' ? yawAlong(t) : 0;
+    return { pos: [p[0] + dx, y, p[1] + dz], yawDeg: Math.abs(yawDeg) < 1e-9 ? 0 : yawDeg };
   });
+  return { items, note: ` Linie ${round(poly.total)} m${closed ? ', geschlossen' : ''}, Abstand ${round(step)} m.` };
 }
 
 /**
@@ -191,7 +177,7 @@ export function pathArrayItems(input: Record<string, unknown>): ArrayItem[] {
  * bei einer Gruppe die Bodenmitte der Hülle. Einzelobjekte landen zusammen in einer Sammelgruppe, eine Gruppe wird je
  * Position zu einer eigenen neuen Gruppe (relative Lage bleibt erhalten).
  */
-function copyArray(ctx: ToolContext, counters: RunCounters, source: EntitySpec, members: EntitySpec[], items: ArrayItem[], rawName: unknown) {
+function copyArray(ctx: ToolContext, counters: RunCounters, source: EntitySpec, members: EntitySpec[], items: ArrayItem[], rawName: unknown, note: string) {
   const grouped = !!source.group;
   const baseName = rawName === undefined ? (grouped ? source.groupName : source.name) ?? 'Objekt' : str(rawName, 'name', 80, true) || 'Objekt';
   let anchor: Vec3;
@@ -222,7 +208,7 @@ function copyArray(ctx: ToolContext, counters: RunCounters, source: EntitySpec, 
   });
   counters.newEntities += ids.length;
   const groupText = shared ? `group="${shared}"` : `${groups.length} Gruppen (je Kopie eine): ${groups.length <= 10 ? groups.join(', ') : `${groups[0]} … ${groups[groups.length - 1]}`}`;
-  return ok(`Angeordnet (Kopien von ${source.group ?? source.id}): ${groupText}, ${ids.length} Objekte${idsText(ids)}. ${boundsText(made)}`, `${items.length}× ${baseName} angeordnet`, true);
+  return ok(`Angeordnet (Kopien von ${source.group ?? source.id}): ${groupText}, ${ids.length} Objekte${idsText(ids)}.${note} ${boundsText(made)}`, `${items.length}× ${baseName} angeordnet`, true);
 }
 
 /** Höchstzahl Einträge in ids, mark_intended und intended_ids je Aufruf. */
@@ -438,6 +424,7 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
     }
     const pattern = input.pattern;
     let items: ArrayItem[];
+    let note = '';
     if (pattern === 'circle') {
       const count = num(input.count, 'count', 2, MAX_ARRAY_ITEMS);
       items = arrayItems({
@@ -457,7 +444,7 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
       const sp = xz(input.spacing, 'spacing');
       items = arrayItems({ pattern: 'grid', rows, cols, spacing: sp, origin: coord(input.origin, 'origin') });
     } else if (pattern === 'path') {
-      items = pathArrayItems(input);
+      ({ items, note } = pathArrayItems(input, ctx));
     } else {
       return fail('pattern muss circle, line, grid oder path sein.');
     }
@@ -465,7 +452,7 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
     const perItem = sourceMembers ? sourceMembers.length : 1;
     if (items.length * perItem > MAX_ARRAY_ITEMS) fail(`Zu viele Objekte (${items.length} × ${perItem} = ${items.length * perItem}, höchstens ${MAX_ARRAY_ITEMS} je Aufruf).`);
     await reserveEntities(ctx, counters, items.length * perItem, 'diese Anordnung');
-    if (sourceEntity && sourceMembers) return copyArray(ctx, counters, sourceEntity, sourceMembers, items, input.name);
+    if (sourceEntity && sourceMembers) return copyArray(ctx, counters, sourceEntity, sourceMembers, items, input.name, note);
     const r = ref as string;
     const label = input.name === undefined ? getPrefab(r)?.label ?? 'Objekt' : str(input.name, 'name', 80, true) || 'Objekt';
     const group = { id: newEntityId('grp'), name: label };
@@ -487,7 +474,7 @@ export const buildHandlers: Record<string, Handler> = registerHandlers({
       made.push(entity);
     });
     counters.newEntities += items.length;
-    return ok(`Angeordnet: group="${group.id}", ${items.length} Objekte${idsText(ids)}. ${boundsText(made)}`, `${items.length}× ${label} angeordnet`, true);
+    return ok(`Angeordnet: group="${group.id}", ${items.length} Objekte${idsText(ids)}.${note} ${boundsText(made)}`, `${items.length}× ${label} angeordnet`, true);
   },
 
   async clone_group(input, ctx, counters) {

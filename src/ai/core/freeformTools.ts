@@ -11,6 +11,7 @@ import { describeOpening, nameOpenings, openingsOfGroup, saveOpenings, type Open
 import { rotateVec } from './buildGeometry';
 import { applyCommon, coord, fail, int, isObj, num, obj, ok, opts, reserveEntities, resolveTargets, str, type Handler, type RunCounters, type ToolContext } from './tools';
 import { oneOf, vec } from './validate';
+import { centerline } from './pathTools';
 import { registerHandlers } from './registry';
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -238,16 +239,17 @@ const fieldsOf = (kind: FreeformKind) => ['kind', 'cuts', ...(FIELDS[kind] ?? []
 
 export const freeformHandlers: Record<string, Handler> = registerHandlers({
   async add_curved_wall(input, ctx: ToolContext, counters: RunCounters) {
-    const rawPath = parsePath(input.path, 'path');
+    const line = input.path_name === undefined ? undefined : centerline(input, ctx);
+    const rawPath = line?.path ?? parsePath(input.path, 'path');
     const height = num(input.height, 'height', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
     const heightEnd = input.height_end === undefined ? undefined : num(input.height_end, 'height_end', MIN_WALL_HEIGHT, AI_LIMITS.maxSize);
     const thickness = input.thickness === undefined ? 0.3 : num(input.thickness, 'thickness', AI_LIMITS.minSize, 5);
     const y0 = input.y0 === undefined ? 0 : num(input.y0, 'y0', -MAX_C, MAX_C);
     if (input.closed !== undefined && typeof input.closed !== 'boolean') fail('closed muss true oder false sein.');
-    const closed = input.closed === true;
+    const closed = line?.closed ?? input.closed === true;
     if (closed && rawPath.length < 3) fail('Ein geschlossener Pfad braucht mindestens 3 Punkte.');
     if (input.smooth !== undefined && typeof input.smooth !== 'boolean') fail('smooth muss true oder false sein.');
-    const smooth = input.smooth === true;
+    const smooth = input.smooth === true && !line; // gespeicherte Linien sind schon geglättet
     const path = smooth ? smoothPath(rawPath, closed) : rawPath;
     const rawOpenings = input.openings === undefined ? [] : input.openings;
     if (!Array.isArray(rawOpenings)) fail('openings muss eine Liste sein.');

@@ -1,6 +1,7 @@
 /** KI-Werkzeuge (Schemas): Bauen: Mauern, Balken, Anordnungen, Maße, Überschneidungen. Die Handler stehen in src/ai/core. */
 import type { AiToolDefinition } from './types';
 import { AI_LIMITS } from './limits';
+import { pathName } from './paths';
 import { vec3, material, physics, particles, transformProps, quietProp } from './schemaParts';
 
 export const buildToolDefs: AiToolDefinition[] = [
@@ -56,7 +57,7 @@ export const buildToolDefs: AiToolDefinition[] = [
   {
     name: 'array',
     description:
-      'Legt viele Kopien eines Bausteins (`ref`) oder eines vorhandenen Objekts bzw. einer Gruppe (`source` = id oder „grp_…“, übernimmt alle Eigenschaften inkl. Material und Freiform-Zustand) in einem Muster an: Zinnen, Säulen, Zaun, Sitzreihen, Laternen. Kopien eines Einzelobjekts bilden eine Sammelgruppe; eine Gruppe wird je Position als eigene neue Gruppe kopiert (Bezugspunkt = Bodenmitte der Gruppe, relative Lage bleibt). `pattern`: circle (`count`, `radius`, `center` [x,y,z], optional `start_degrees`, `face_center` = Vorderseite (+Z) zeigt zur Mitte), line (`count`, `start` [x,y,z], `step` [dx,dy,dz] pro Stück) oder grid (`rows`, `cols`, `spacing` [dx, dz], `origin` [x,y,z]) oder path (`path` = Punkte [x,z] oder {p:[x,z], bulge} wie bei add_curved_wall, `spacing` = Abstand in m entlang des Pfades oder `count`, `y` = Höhe, `align` tangent (Standard, lokale X-Achse in Laufrichtung) oder none, optional `jitter` in m mit `seed`). `y` ist wie bei add_entity die Position des Ursprungs (Grundformen: Mitte, Bausteine: Boden). Gemeinsame Größe, Material, Physik, Drehung für alle Kopien (nur mit ref); höchstens ' + AI_LIMITS.maxPerCall + ' Teile je Aufruf.',
+      'Legt viele Kopien eines Bausteins (`ref`) oder eines vorhandenen Objekts bzw. einer Gruppe (`source` = id oder „grp_…“, übernimmt alle Eigenschaften inkl. Material und Freiform-Zustand) in einem Muster an: Zinnen, Säulen, Zaun, Sitzreihen, Laternen. Kopien eines Einzelobjekts bilden eine Sammelgruppe; eine Gruppe wird je Position als eigene neue Gruppe kopiert (Bezugspunkt = Bodenmitte der Gruppe, relative Lage bleibt). `pattern`: circle (`count`, `radius`, `center` [x,y,z], optional `start_degrees`, `face_center` = Vorderseite (+Z) zeigt zur Mitte), line (`count`, `start` [x,y,z], `step` [dx,dy,dz] pro Stück) oder grid (`rows`, `cols`, `spacing` [dx, dz], `origin` [x,y,z]) oder path (`path` = Punkte [x,z] oder {p:[x,z], bulge} wie bei add_curved_wall oder `path_name` = gespeicherte Mittellinie bzw. Linie aus dem Bauplan, `closed` = Rundum mit Schlussstück, spacing wird dafür leicht angepasst; `spacing` = Abstand in m entlang des Pfades oder `count`, `y` = Höhe, `align` tangent (Standard, lokale X-Achse in Laufrichtung) oder none, optional `jitter` in m mit `seed`). `y` ist wie bei add_entity die Position des Ursprungs (Grundformen: Mitte, Bausteine: Boden). Gemeinsame Größe, Material, Physik, Drehung für alle Kopien (nur mit ref); höchstens ' + AI_LIMITS.maxPerCall + ' Teile je Aufruf.',
     input_schema: {
       type: 'object',
       properties: {
@@ -76,6 +77,8 @@ export const buildToolDefs: AiToolDefinition[] = [
         spacing: { description: 'grid: [dx, dz]; path: Abstand in m', anyOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'number' }] },
         origin: vec3,
         path: { type: 'array', items: { anyOf: [{ type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, { type: 'object', properties: { p: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }, bulge: { type: 'number' } }, required: ['p'] }] } },
+        path_name: pathName,
+        closed: { type: 'boolean', description: 'path: Linie schließen (bei path_name Standard wie gespeichert)' },
         y: { type: 'number' },
         align: { enum: ['tangent', 'none'] },
         jitter: { type: 'number', minimum: 0, maximum: 10 },
