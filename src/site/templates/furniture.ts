@@ -293,6 +293,17 @@ export function washstand(p: Palette, w: number): Piece {
     bx('Spiegel', [w - 0.14, 0.76, 0.015], [0, 1.17, -0.225], MIRROR, true),
   ], [frontClear(Math.max(0.6, w), 0.5, 0.7)]);
 }
+/** Kleines Handwaschbecken mit Spiegel für enge Bäder. */
+export function handBasin(): Piece {
+  return piece('Handwaschbecken', 0.45, 1.85, 0.34, [
+    ex('Becken', roundRect(0.45, 0.34, 0.08), 0.14, [0, 0.72, 0], CERAMIC, 0.02, [roundRect(0.37, 0.24, 0.06)]),
+    bx('Beckenboden', [0.38, 0.02, 0.26], [0, 0.73, 0], CERAMIC, true),
+    cy('Armatur', 0.025, 0.14, [0, 0.86, -0.145], CHROME, true),
+    bx('Auslauf', [0.022, 0.02, 0.1], [0, 0.98, -0.1], CHROME, true),
+    cy('Siphon', 0.05, 0.22, [0, 0.5, -0.06], CHROME, true),
+    bx('Spiegel', [0.42, 0.7, 0.015], [0, 1.15, -0.155], MIRROR, true),
+  ], [{ x: 0, z: 0.17 + 0.3, w: 0.6, d: 0.6 }]);
+}
 /** Dusche für eine Ecke; `glass` = Seite der Glaswand (die Seite ohne Raumwand). */
 export function shower(p: Palette, w: number, d: number, glass: 'left' | 'right'): Piece {
   const s = glass === 'left' ? -1 : 1;

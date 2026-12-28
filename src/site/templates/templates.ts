@@ -1,5 +1,6 @@
 /** Die Raumvorlagen: Hotelzimmer, Bad, Wohnzimmer, Küche, Büro, Restaurant. Reine Funktionen: Raum + Startwert → Möbel mit Lage. */
-import { armchair, bar, bed, bistroTable, cabinet, ceilingLamp, chair, coffeeTable, desk, floorLamp, island, kitchenRun, luggageBench, nightstand, officeChair, picture, plant, rug, shelf, shower, sideTable, sofa, stool, table, toilet, towelRail, tub, tvBoard, wardrobe, washstand, wallTv, whiteboard, type Palette } from './furniture';
+import { armchair, bar, bed, bistroTable, cabinet, ceilingLamp, chair, coffeeTable, desk, floorLamp, handBasin, island, kitchenRun, luggageBench, nightstand, officeChair, picture, plant, rug, shelf, shower, sideTable, sofa, stool, table, toilet, towelRail, tub, tvBoard, wardrobe, washstand, wallTv, whiteboard, type Palette } from './furniture';
+import { polygonArea } from '../../../shared/site';
 import { HEAD, Planner, type Candidate, type Score } from './planner';
 import type { Anchor, Layout, LayoutStyle, Piece, PlacedPiece, Room, Suite, SuiteItem, TemplateOptions } from './types';
 
@@ -32,7 +33,7 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 /** Esstisch mit Stühlen an den Längsseiten, Mitte im Ursprung. */
 function diningSet(t: Piece, makeChair: () => Piece, ends = false): Suite {
-  const n = Math.max(1, Math.floor((t.w - 0.1) / 0.6));
+  const n = Math.max(1, Math.floor((t.w - 0.2) / (makeChair().w + 0.04)));
   const z = t.d / 2 + 0.14;
   const items = [it(t, 0, 0)];
   for (const i of range(n)) {
@@ -47,6 +48,8 @@ interface Kit {
   p: Planner;
   pal: Palette;
   o: TemplateOptions;
+  /** Nummer des Versuchs (kleine Bäder: andere Reihenfolge). */
+  attempt: number;
   /** Ecken bevorzugen. */
   corner: Score;
   farFromDoor: Score;
@@ -128,23 +131,26 @@ function lounge(k: Kit, name: string): PlacedPiece[] | null {
   return p.atWall(name, [s(m), s(-m)], k.farFromDoor);
 }
 
+const SMALL_BATH = [['dusche', 'wc', 'becken'], ['wc', 'becken', 'dusche'], ['wc', 'dusche', 'becken'], ['becken', 'dusche', 'wc'], ['dusche', 'becken', 'wc'], ['becken', 'wc', 'dusche']] as const;
 function bad(k: Kit): void {
   const { p, pal, o } = k;
   const showers = (sizes: [number, number][]): Suite[] => sizes.flatMap(([w, d]) => [{ ...single(shower(pal, w, d, 'right')), corner: 'start' as const }, { ...single(shower(pal, w, d, 'left')), corner: 'end' as const }]);
   const big = showers([[1.2, 0.9], [0.9, 0.9], [0.8, 0.8], [0.75, 0.75]]);
   const tubs = [1.8, 1.7, 1.6].flatMap((w) => [{ ...single(tub(w, 0.78)), corner: 'start' as const }, { ...single(tub(w, 0.78)), corner: 'end' as const }]);
   const away: Score = (c) => k.farFromDoor(c) * 1.5;
-  if (p.area < 3) {
-    // Kleines Bad: erst WC und Waschtisch, dann die Dusche, wenn noch Platz ist.
-    p.atWall('WC', [single(toilet())], away);
-    p.atWall('Waschtisch', [0.6, 0.5].map((w) => single(washstand(pal, w))), () => 0);
-    p.atWall('Dusche', showers([[0.8, 0.8], [0.75, 0.75]]), away);
+  if (p.area < 5.5) {
+    // Kleines Bad: planLayout probiert die Reihenfolgen durch und nimmt die mit den wenigsten Lücken.
+    const steps = {
+      dusche: () => p.atWall('Dusche', showers([[0.9, 0.9], [0.8, 0.8], [0.75, 0.75]]), away),
+      wc: () => p.atWall('WC', [single(toilet())], (c) => k.farFromDoor(c) + k.corner(c) * 2),
+      becken: () => p.atWall('Waschtisch', [...[0.8, 0.6, 0.5].map((w) => single(washstand(pal, w))), single(handBasin())], k.corner),
+    };
+    for (const s of SMALL_BATH[k.attempt % SMALL_BATH.length]) steps[s]();
   } else {
     const wantTub = o.bath === 'tub';
     p.atWall(wantTub ? 'Badewanne' : 'Dusche', wantTub ? [...tubs, ...big] : big, away);
     p.atWall('WC', [single(toilet())], (c) => k.farFromDoor(c) + k.corner(c));
-    const wide = p.area > 6 ? [1.2, 1.0, 0.8, 0.6] : [0.8, 0.6, 0.5];
-    p.atWall('Waschtisch', wide.map((w) => single(washstand(pal, w))), (c) => 2 - Math.abs(c.along - 0.5) * 2);
+    p.atWall('Waschtisch', (p.area > 6 ? [1.2, 1.0, 0.8, 0.6] : [0.8, 0.6, 0.5]).map((w) => single(washstand(pal, w))), (c) => 2 - Math.abs(c.along - 0.5) * 2);
     if (!wantTub && p.area > 9) p.atWall('Badewanne', tubs, away);
   }
   p.atWall('Handtuchheizkörper', [{ items: [it(towelRail(pal), 0, 0.055)] }], () => 0);
@@ -184,7 +190,7 @@ function wohnzimmer(k: Kit): void {
     got = p.atWall('Sofa', [3, 2].flatMap((s) => { const f = sofa(pal, s); return [{ items: [it({ ...f, clear: [{ x: 0, z: f.d / 2 + 0.35, w: f.w - 0.3, d: 0.7 }] }, 0, f.d / 2), it(sideTable(pal), f.w / 2 + 0.26, 0.3, 0, true)] }]; }), (c) => k.farFromDoor(c));
     p.atWall('TV-Board', [single(tvBoard(pal, 1.4)), single(tvBoard(pal, 1.0))], facing(got?.[0].anchor));
   }
-  if (p.area > 24) p.inRoom('Essplatz', [diningSet(table(pal, 1.8, 0.9), () => chair(pal)), diningSet(table(pal, 1.4, 0.85), () => chair(pal))].map(withAisle), (c) => -p.doorDistance([c.anchor.x, c.anchor.z]) * 0.2);
+  if (p.area > 30) p.inRoom('Essplatz', [diningSet(table(pal, 1.8, 0.9), () => chair(pal)), diningSet(table(pal, 1.4, 0.85), () => chair(pal))].map(withAisle), (c) => -p.doorDistance([c.anchor.x, c.anchor.z]) * 0.2);
   p.atWall('Regal', [single(joinShelves(k, p.area > 20 ? 2 : 1)), single(shelf(pal, 0.8, p.rng))], (c) => k.corner(c) + wallLen(c) * 0.1);
   if (p.area > 18) lounge(k, 'Leseplatz');
   if (p.area > 14) p.atWall('Sideboard', [single(cabinet(pal, 1.4, 0.8, 'Sideboard'))], (c) => 1 - Math.abs(c.along - 0.5), true);
@@ -212,7 +218,7 @@ function kueche(k: Kit): void {
   for (let n = most; n >= 3; n--) for (const up of high ? [true, false] : [false]) for (const f of [flip, !flip]) runs.push(single(kitchenRun(pal, n, up, f)));
   const got = p.atWall('Küchenzeile', runs, (c) => k.corner(c) * 0.5 + k.farFromDoor(c) * 0.5 + wallLen(c) * 0.3);
   let islandAt: Anchor | undefined;
-  if (got && p.area > 23) {
+  if (got && p.area > 26) {
     const a = got[0].anchor;
     const make = (w: number): Suite => ({ items: [it(island(pal, w), 0, 0), ...range(Math.floor(w / 0.6)).map((i) => it(stool(pal), (i - (Math.floor(w / 0.6) - 1) / 2) * 0.6, 0.55, 180))] });
     const r = (a.yaw * Math.PI) / 180;
@@ -297,6 +303,16 @@ export function templateName(raw: string): TemplateName | undefined {
 
 /** Möbliert einen Raum. Gleicher Raum, gleiche Optionen und gleicher `seed` ergeben dasselbe Ergebnis. */
 export function planLayout(template: TemplateName, room: Room, seed: number, options: TemplateOptions = {}): Layout {
+  let best = attemptLayout(template, room, seed, options, 0);
+  // Im kleinen Bad entscheidet die Reihenfolge, ob alles passt; größere Räume brauchen nur einen Versuch.
+  if (template === 'bad' && Math.abs(polygonArea(room.polygon)) < 5.5)
+    for (let i = 1; i < SMALL_BATH.length && best.skipped.length > 0; i++) {
+      const next = attemptLayout(template, room, seed, options, i);
+      if (next.skipped.length < best.skipped.length) best = next;
+    }
+  return best;
+}
+function attemptLayout(template: TemplateName, room: Room, seed: number, options: TemplateOptions, attempt: number): Layout {
   const p = new Planner(room, seed);
   const style = options.style ?? (['hell', 'natur', 'hell', 'natur', 'dunkel'] as const)[Math.floor(p.rng() * 5)];
   const accents = ACCENTS[style];
@@ -305,6 +321,7 @@ export function planLayout(template: TemplateName, room: Room, seed: number, opt
     p,
     pal,
     o: options,
+    attempt,
     corner: (c) => Math.max(0, 1 - (Math.min(c.along, 1 - c.along) * wallLen(c)) / 1.5),
     farFromDoor: (c) => Math.min(5, p.doorDistance([c.anchor.x, c.anchor.z])) * 0.5,
   };

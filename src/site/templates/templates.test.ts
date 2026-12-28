@@ -90,6 +90,20 @@ describe('Raumvorlagen', () => {
     const names = planLayout('kueche', room(box(3, 2.5), [{ at: [0.6, 0], width: 0.9 }], 2.5), 1).pieces.map((p) => p.piece.name);
     expect(names).toContain('Pendelleuchte');
   });
+  it('stellt so viele Stühle, wie der Tisch Plätze nennt', () => {
+    const l = planLayout('restaurant', room(box(8, 7), [{ at: [1, 0], width: 1 }]), 2);
+    const seats = l.pieces.reduce((n, p) => n + Number(/Tisch für (\d)/.exec(p.piece.name)?.[1] ?? 0), 0);
+    expect(l.pieces.filter((p) => p.piece.name === 'Stuhl')).toHaveLength(seats);
+    expect(l.notes.join()).toContain(`${seats} Plätze`);
+  });
+  it('bringt in kleinen Bädern Dusche, WC und Becken unter', () => {
+    for (const [w, d] of [[1.7, 2], [2, 2], [1.8, 2.2]]) {
+      const r = room(box(w, d), [{ at: [0.8, 0], width: 0.8 }], 2.5);
+      const l = planLayout('bad', r, 1);
+      expect(l.skipped, `${w} × ${d}`).toEqual([]);
+      check(r, l, `Bad ${w} × ${d}`);
+    }
+  });
   it('kennt Namen mit Umlauten', () => {
     expect(['Küche', 'BÜRO', 'Bad', 'constructor'].map(templateName)).toEqual(['kueche', 'buero', 'bad', undefined]);
   });

@@ -10,6 +10,8 @@ import type { Anchor, Layout, Obstacle, Piece, PlacedPiece, Rect, Room, Suite, S
 
 /** Halbe Durchgangsbreite (0,7 m), in engen Räumen schrittweise schmaler. */
 const PASS_RADII = [0.35, 0.3, 0.25];
+/** Unter dieser Fläche (m²) genügen von vornherein 0,6 m. */
+const SMALL_ROOM = 5.5;
 /** Alles, was höher beginnt, stört beim Gehen nicht. */
 export const HEAD = 1.95;
 const WALL_GAP = 0.02;
@@ -86,7 +88,7 @@ export class Planner {
     const step = Math.max(0.08, Math.min(0.3, Math.sqrt(w * d) / 90));
     const nx = Math.ceil(w / step);
     const nz = Math.ceil(d / step);
-    for (const radius of PASS_RADII) {
+    for (const radius of PASS_RADII.slice(this.area < SMALL_ROOM ? 1 : 0)) {
       this.radius = radius;
       const free = new Uint8Array(nx * nz);
       let any = false;
@@ -266,7 +268,7 @@ export class Planner {
     const list = cands
       .flatMap((c) => {
         const pieces = this.trial(suite, c.anchor);
-        return pieces ? [{ pieces, s: score(c) + pieces.length * 1.5 - (this.onRug(pieces) ? 2 : 0) + this.rng() * 0.4 }] : [];
+        return pieces ? [{ pieces, s: score(c) + pieces.length * 1.5 - (this.onRug(pieces) ? 4 : 0) + this.rng() * 0.4 }] : [];
       })
       .sort((a, b) => b.s - a.s);
     for (const c of list.slice(0, 60)) if (this.commit(c.pieces)) return c.pieces;
