@@ -230,13 +230,13 @@ Rundes Rohr entlang von 3D-Punkten `path` [x,y,z] relativ zu `position`: Handlau
 Übergang zwischen waagerechten Querschnitten (von unten nach oben): Lampenschirm, Vase mit eckigem Fuß, Haube. `sections` = {at:[x,y,z] Mitte relativ zu `position`, shape: circle|rect|points, size:[Breite x, Tiefe z], corner = Eckenradius (rect), points = Umriss um at, rotY in Grad}. `smooth` = weicher Verlauf, `caps: false` = oben und unten offen. Eckig zu rund: sections [{"at":[0,0,0],"shape":"rect","size":[0.4,0.4],"corner":0.03},{"at":[0,0.6,0],"shape":"circle","size":[0.2,0.2]}]. Höchstens 24 Querschnitte.
 
 ## site_get
-Noch nicht umgesetzt.
+Liest den Bauplan der Welt: Geschosse (floorY = Oberkante Fußboden, height = lichte Höhe), Zonen/Räume mit Umriss, Türen, Fläche (m²) und Maßen, benannte Linien, Deckenöffnungen und Vereinbarungen. Grundriss = [x, z] in Weltmetern. `level` oder `zone` (id oder Name) liefert nur diesen Ausschnitt.
 
 ## site_set
-Noch nicht umgesetzt.
+Legt den Bauplan an oder ändert ihn teilweise. Einträge werden nach `id` zusammengeführt: eine bekannte id ändert nur die genannten Felder, eine neue id legt einen Eintrag an, alles andere bleibt. `remove` löscht nach id (kommt dieselbe id mehrfach vor: „zones:id“, „levels:id“, „lines:id“ oder „openings:id“; mit einem Geschoss fallen seine Zonen weg). Der Bauplan baut nichts und kennt kein Undo. Ungültige Einträge werden einzeln abgelehnt und mit Grund genannt, der Rest wird gespeichert.
 
 ## check_zone
-Noch nicht umgesetzt.
+Prüft einen Raum des Bauplans (`zone`) oder alle Räume eines Geschosses (`level`): Objekte darin mit Maßen (auch Möbel-Bausteine), Überschneidungen untereinander und mit Wänden (gewollte ausgeblendet), Teile, die aus der Zone ragen, belegte und freie Fläche, und ob man von jeder Tür in den Raum kommt (`min_passage`, Standard 0.8 m) samt engster Stelle und dem Objekt, das dort steht. Nach dem Möblieren aufrufen. Boden, Decke, Teppiche bis 5 cm und Teile über Kopfhöhe zählen nicht als Hindernis.
 
 ## place (ändert die Welt)
 Noch nicht umgesetzt.

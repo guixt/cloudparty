@@ -88,8 +88,8 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['place', true],
   ['layout', true],
 ];
-const EXPECTED_JSON_LENGTH = 107313;
-const EXPECTED_JSON_SHA256 = '8a19bcf1560bc50ccecacd1edd6879b33248d2993fc7774fcd48419ea125b1cc';
+const EXPECTED_JSON_LENGTH = 112029;
+const EXPECTED_JSON_SHA256 = 'b1bde393a98e927b67dc5f0252a1be986a21a036b129696c2c1ad6812e348305';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);
