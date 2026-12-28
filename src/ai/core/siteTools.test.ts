@@ -124,8 +124,10 @@ describe('site_set', () => {
     expect(both.content).toContain('„levels:eg“ oder „zones:eg“');
     expect((await t.run('site_set', { remove: ['zones:eg'] })).ok).toBe(true);
     expect(t.site().zones.map((z) => z.id)).toEqual(['z1']);
+    await t.run('site_set', { lines: [{ id: 'innen', level: 'eg', path: [[0, 0], [4, 0]] }, { id: 'weg', path: [[0, 0], [9, 0]] }] });
     const r = await t.run('site_set', { remove: ['eg'] });
-    expect(r.content).toContain('Mit Geschoss eg entfernt: Zone z1');
+    expect(r.content).toContain('Mit Geschoss eg entfernt: Zone z1, Linie innen');
+    expect(t.site().lines.map((l) => l.id)).toEqual(['weg']);
     expect(t.site().levels).toEqual([]);
   });
 
