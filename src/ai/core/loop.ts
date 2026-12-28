@@ -1,11 +1,11 @@
 /** Der Assistent: Gesprächsverlauf, Tool-Use-Schleife, Undo-Gruppe. */
-import { AI_LIMITS, AI_MODELS, AI_TOKEN_LIMITS, AI_TOOLS } from '../../../shared/aiTools';
+import { AI_LIMITS, AI_MODELS, AI_TOKEN_LIMITS, AI_TOOLS, HAIKU_INPUT_DEFAULT } from '../../../shared/aiTools';
 import type { Vec3 } from '../../../shared/types';
 import type { AskAnswer, AskRequest, AssistantApi, AssistantEvent, RunOptions } from '../api';
 import type { EventBus } from '../../core/events';
 import type { WorldStore } from '../../core/store';
 import { AiError, streamMessage, type ApiMessage, type ApiTool, type ContentBlock } from './client';
-import { dropImages, fitToBudget } from './budget';
+import { compactRun } from './budget';
 import { clip, logEvent } from './log';
 import { toImageBlocks } from './userImages';
 import { buildSystemPrompt } from './prompt';
@@ -133,16 +133,20 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
       console.error('[ai] Erfahrungsbuch', error);
     }
     const sent = knowledgeText ? `${text}\n\n${knowledgeText}` : text;
-    const messages: ApiMessage[] = [...conversation, { role: 'user', content: userImages.length > 0 ? [...userImages, { type: 'text', text: sent }] : sent }];
+    let messages: ApiMessage[] = [...conversation, { role: 'user', content: userImages.length > 0 ? [...userImages, { type: 'text', text: sent }] : sent }];
     // Längengrenzen einmal pro Auftrag lesen (wie der Freigabe-Modus).
     const limits = settings.getTokenLimits();
     if (options.maxOutputTokens !== undefined && Number.isFinite(options.maxOutputTokens)) {
       limits.maxOutputTokens = Math.min(AI_TOKEN_LIMITS.output.max, Math.max(AI_TOKEN_LIMITS.output.min, Math.round(options.maxOutputTokens)));
     }
-    const currentFrom = conversation.length;
+    const model = options.model || settings.getModel();
+    if (model.includes('haiku') && !settings.hasOwnInputLimit()) limits.maxInputTokens = Math.min(limits.maxInputTokens, HAIKU_INPUT_DEFAULT);
+    const chosenEffort = settings.getEffort();
+    const effort = chosenEffort !== 'auto' ? chosenEffort : options.mode === 'plan' || options.mode === 'review' ? 'high' : undefined;
+    let currentFrom = conversation.length;
     const runStart = Date.now();
     const runId = `r${runStart.toString(36)}`;
-    logEvent('run.start', { run: runId, model: options.model || settings.getModel(), ...(options.mode ? { mode: options.mode } : {}), maxOutput: limits.maxOutputTokens, maxInput: limits.maxInputTokens, entities: store.getState().order.length, images: userImages.length }, { prompt: clip(text) });
+    logEvent('run.start', { run: runId, model, ...(effort ? { effort } : {}), ...(options.mode ? { mode: options.mode } : {}), maxOutput: limits.maxOutputTokens, maxInput: limits.maxInputTokens, entities: store.getState().order.length, images: userImages.length }, { prompt: clip(text) });
     let answer = '';
     let changed = false;
     let stopped = false;
@@ -180,18 +184,25 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
 
     try {
       let finished = false;
+      // Einmal pro Auftrag bauen: Systemprompt, Werkzeuge und Verlauf dürfen sich während des Auftrags nicht ändern
+      // (Prompt-Cache; außerdem gelten die Gedankengänge des Modells nur im unveränderten Gespräch).
+      const system = buildSystemPrompt(store.getState(), { maxOutputTokens: limits.maxOutputTokens, ...(options.mode === 'plan' || options.mode === 'review' ? { mode: options.mode } : {}) });
       for (let round = 0; round < runLimits.maxRounds; round++) {
         if (signal?.aborted) {
           stopped = true;
           break;
         }
-        const system = buildSystemPrompt(store.getState(), { maxOutputTokens: limits.maxOutputTokens, ...(options.mode === 'plan' || options.mode === 'review' ? { mode: options.mode } : {}) });
+        const fitted = compactRun({ system, tools: TOOLS, messages, currentFrom, budget: limits.maxInputTokens });
+        if (fitted.compacted) logEvent('compact', { run: runId, round, before: messages.length, after: fitted.messages.length });
+        messages = fitted.messages;
+        currentFrom = fitted.currentFrom;
         const result = await streamMessage({
           system,
-          messages: fitToBudget({ system, tools: TOOLS, messages, currentFrom, budget: limits.maxInputTokens }),
+          messages,
           tools: TOOLS,
           maxTokens: limits.maxOutputTokens,
-          ...(options.model ? { model: options.model } : {}),
+          model,
+          ...(effort ? { effort } : {}),
           signal,
           onText: (delta) => {
             answer += delta;
@@ -201,7 +212,21 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
         logEvent('round', { run: runId, round, stop: result.stopReason, inTokens: result.inputTokens, outTokens: result.outputTokens, cacheRead: result.cacheReadTokens, cacheWrite: result.cacheWriteTokens, toolUses: result.content.filter((b) => b.type === 'tool_use').length });
         emit({ type: 'usage', inputTokens: result.inputTokens, outputTokens: result.outputTokens, cacheReadTokens: result.cacheReadTokens });
         const toolUses = result.content.filter((b): b is Extract<ContentBlock, { type: 'tool_use' }> => b.type === 'tool_use');
-        if (result.content.length > 0) messages.push({ role: 'assistant', content: result.content });
+        // Von der Sicherheitsprüfung gestoppt: nichts davon ausführen oder in den Verlauf nehmen, aber klar melden.
+        if (result.stopReason === 'refusal' || result.stopReason === 'model_context_window_exceeded') {
+          stopped = true;
+          emit({
+            type: 'error',
+            message:
+              result.stopReason === 'refusal'
+                ? 'Die KI hat diese Antwort abgelehnt (automatische Sicherheitsprüfung bei Anthropic). Formuliere den Auftrag anders oder wähle ein anderes Modell. Bereits Gebautes bleibt erhalten.'
+                : 'Das Gespräch ist für das Modell zu lang geworden. Starte ein neues Gespräch oder teile den Auftrag. Bereits Gebautes bleibt erhalten.',
+          });
+          break;
+        }
+        // Reine Gedankengänge ohne Text oder Aufruf (abgeschnitten) darf man nicht als letzte Antwort zurückschicken.
+        const visible = result.content.some((b) => b.type === 'text' || b.type === 'tool_use');
+        if (visible) messages.push({ role: 'assistant', content: result.content });
         // Abgeschnittene Antwort (Ausgabegrenze): wie ein Agent in kleineren Schritten weitermachen, statt abzubrechen.
         const truncated = result.stopReason === 'max_tokens';
         if (truncated) {
@@ -217,7 +242,7 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
         if (toolUses.length === 0) {
           if (truncated) {
             // Auch eine leere abgeschnittene Antwort (z. B. nur Gedankentext) wird wie eine lange behandelt: kürzer neu ansetzen.
-            if (result.content.length === 0) logEvent('truncated.empty', { run: runId, round, outTokens: result.outputTokens, limit: limits.maxOutputTokens });
+            if (!visible) logEvent('truncated.empty', { run: runId, round, outTokens: result.outputTokens, limit: limits.maxOutputTokens });
             messages.push({ role: 'user', content: CONTINUE_TEXT });
             continue;
           }
@@ -272,9 +297,8 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
           });
         }
         if (stopped) break;
-        // Nur das neueste Bild bleibt im Verlauf; ältere werden durch einen Hinweis ersetzt.
-        const older = dropImages(messages, false);
-        messages.splice(0, messages.length, ...older, { role: 'user', content: results });
+        // Nur anhängen: Ältere Bilder bleiben stehen (aus dem Cache kosten sie wenig); gekürzt wird erst, wenn das Budget voll ist.
+        messages.push({ role: 'user', content: results });
       }
       if (!finished && !stopped) {
         stopped = true;

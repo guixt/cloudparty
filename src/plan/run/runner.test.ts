@@ -231,10 +231,10 @@ describe('Längenhinweis im Knoten-Auftrag', () => {
 
 
 describe('Ausgabegrenze für Plan-Knoten', () => {
-  it('mindestens 8000, eine höhere Einstellung bleibt, Maximum 16000', () => {
+  it('mindestens 8000, eine höhere Einstellung bleibt, Maximum 64000', () => {
     expect(nodeOutputTokens(4096)).toBe(PLAN_NODE_MIN_OUTPUT);
     expect(nodeOutputTokens(12000)).toBe(12000);
-    expect(nodeOutputTokens(99999)).toBe(16000);
+    expect(nodeOutputTokens(99999)).toBe(64000);
   });
 
   it('jeder Knoten-Auftrag bekommt die Grenze mit, im Text und als Parameter', async () => {

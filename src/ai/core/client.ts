@@ -9,6 +9,9 @@ export const API_VERSION = '2023-06-01';
 
 export type ContentBlock =
   | { type: 'text'; text: string }
+  /** Gedankengang des Modells (Text meist leer, Inhalt steckt in der Signatur). Muss innerhalb eines Auftrags unverändert zurückgehen. */
+  | { type: 'thinking'; thinking: string; signature: string }
+  | { type: 'redacted_thinking'; data: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   /** Vom Nutzer angehängtes Bild (Base64 ohne Präfix). */
   | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; data: string } }
@@ -34,6 +37,8 @@ export interface MessageRequest {
   onText?: (delta: string) => void;
   /** Modell nur für diese Anfrage (sonst das Hauptmodell aus den Einstellungen). */
   model?: string;
+  /** Denktiefe; fehlt sie, gilt der Standard des Modells. */
+  effort?: 'low' | 'medium' | 'high' | 'xhigh';
 }
 export interface MessageResult {
   content: ContentBlock[];
@@ -138,14 +143,17 @@ interface PartialBlock {
   id?: string;
   name?: string;
   json?: string;
+  signature?: string;
+  data?: string;
 }
 
 const CACHE = { type: 'ephemeral' } as const;
 
 /**
  * Prompt-Caching: Werkzeugliste, Systemprompt und der bisherige Gesprächsverlauf sind bei jeder
- * Runde eines Auftrags gleich und werden als Präfix gecacht (Lesen kostet ca. 10 %). Drei
- * Haltepunkte (von maximal vier): letztes Werkzeug, Systemprompt, letzter Block der letzten Nachricht.
+ * Runde eines Auftrags gleich und werden als Präfix gecacht (Lesen kostet ca. 5–10 %). Vier
+ * Haltepunkte: letztes Werkzeug, Systemprompt, letzte und vorletzte Nutzernachricht (die API sucht von einem Haltepunkt
+ * nur etwa 20 Blöcke zurück; bei vielen Werkzeugaufrufen in einer Runde ginge der Cache sonst verloren).
  * Zu kurze Präfixe werden von der API still ohne Cache verarbeitet.
  */
 export function withPromptCache(req: Pick<MessageRequest, 'system' | 'messages' | 'tools'>): Record<string, unknown> {
@@ -155,8 +163,9 @@ export function withPromptCache(req: Pick<MessageRequest, 'system' | 'messages' 
   if (req.tools && req.tools.length > 0) {
     out.tools = req.tools.map((tool, i) => (i === req.tools!.length - 1 ? { ...tool, cache_control: CACHE } : tool));
   }
+  const userIdx = req.messages.map((m, i) => (m.role === 'user' ? i : -1)).filter((i) => i >= 0).slice(-2);
   out.messages = req.messages.map((m, i) => {
-    if (i !== req.messages.length - 1) return m;
+    if (!userIdx.includes(i)) return m;
     const blocks: unknown[] = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : [...m.content];
     if (blocks.length === 0) return m;
     const last = blocks[blocks.length - 1] as Record<string, unknown>;
@@ -175,6 +184,7 @@ export async function streamMessage(req: MessageRequest): Promise<MessageResult>
     max_tokens: req.maxTokens,
     stream: true,
     ...withPromptCache(req),
+    ...(req.effort ? { output_config: { effort: req.effort } } : {}),
   };
 
   let response: Response;
@@ -230,7 +240,8 @@ export async function streamMessage(req: MessageRequest): Promise<MessageResult>
         cacheWriteTokens = Number(payload.message?.usage?.cache_creation_input_tokens) || 0;
       } else if (type === 'content_block_start') {
         const cb = payload.content_block ?? {};
-        blocks[payload.index] = { type: cb.type, text: cb.text ?? '', id: cb.id, name: cb.name, json: '' };
+        blocks[payload.index] = { type: cb.type, text: cb.text ?? '', id: cb.id, name: cb.name, json: '', signature: cb.signature ?? '', data: cb.data };
+        if (cb.type === 'thinking') blocks[payload.index].text = cb.thinking ?? '';
         if (cb.type === 'text' && cb.text) req.onText?.(cb.text);
       } else if (type === 'content_block_delta') {
         const block = blocks[payload.index];
@@ -239,6 +250,10 @@ export async function streamMessage(req: MessageRequest): Promise<MessageResult>
         if (delta.type === 'text_delta' && typeof delta.text === 'string') {
           block.text = (block.text ?? '') + delta.text;
           req.onText?.(delta.text);
+        } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+          block.text = (block.text ?? '') + delta.thinking;
+        } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+          block.signature = (block.signature ?? '') + delta.signature;
         } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
           block.json = (block.json ?? '') + delta.partial_json;
         }
@@ -266,6 +281,11 @@ export async function streamMessage(req: MessageRequest): Promise<MessageResult>
     if (!block) continue;
     if (block.type === 'text') {
       if (block.text) content.push({ type: 'text', text: block.text });
+    } else if (block.type === 'thinking') {
+      // Ohne Signatur (abgeschnitten) nimmt die API den Block nicht zurück.
+      if (block.signature) content.push({ type: 'thinking', thinking: block.text ?? '', signature: block.signature });
+    } else if (block.type === 'redacted_thinking') {
+      if (block.data) content.push({ type: 'redacted_thinking', data: block.data });
     } else if (block.type === 'tool_use') {
       let input: unknown = {};
       if (block.json && block.json.trim()) {

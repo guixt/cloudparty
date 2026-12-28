@@ -133,7 +133,7 @@ describe('Werkzeug look', () => {
 });
 
 describe('Schleife mit Screenshot', () => {
-  it('das Bild steht im tool_result der nächsten Anfrage; ältere Bilder werden ersetzt', async () => {
+  it('das Bild steht im tool_result der nächsten Anfrage; der bisherige Verlauf bleibt unverändert', async () => {
     const s = setup(true);
     const requests = mockFetch([
       toolResponse([{ id: 'l1', name: 'look', input: { view: 'iso' } }]),
@@ -145,8 +145,9 @@ describe('Schleife mit Screenshot', () => {
     const lastBlocks = requests[2].body.messages.at(-1).content;
     expect(lastBlocks[0].content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg' } });
     const earlier = JSON.stringify(requests[2].body.messages.slice(0, -1));
-    expect(earlier).not.toContain('"type":"image"');
-    expect(earlier).toContain('Bild entfernt');
+    // Nur anhängen: das erste Bild bleibt stehen, sonst wären Cache und Gedankengänge entwertet.
+    expect(earlier).toContain('"type":"image"');
+    expect(earlier).not.toContain('Bild entfernt');
     expect(s.events.some((e) => e.type === 'error')).toBe(false);
   });
 

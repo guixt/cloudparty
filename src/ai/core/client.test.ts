@@ -60,7 +60,7 @@ describe('streamMessage', () => {
     installLocalStorage({ 'cloudparty.ai.key': KEY, 'cloudparty.ai.model': 'evil' });
     requests = mockFetch([textResponse('x')]);
     await streamMessage({ system: 's', messages: [], maxTokens: 10 });
-    expect(requests[0].body.model).toBe('claude-sonnet-5-5');
+    expect(requests[0].body.model).toBe('claude-sonnet-5-6');
   });
 
   it('übersetzt Fehler ins Deutsche, ohne den Key', async () => {
@@ -121,7 +121,7 @@ describe('askClaude', () => {
 });
 
 describe('Prompt-Caching', () => {
-  it('setzt Haltepunkte auf Systemprompt, letztes Werkzeug und letzte Nachricht, ohne die Eingabe zu ändern', async () => {
+  it('setzt Haltepunkte auf Systemprompt, letztes Werkzeug und die letzten zwei Nutzernachrichten, ohne die Eingabe zu ändern', async () => {
     const { withPromptCache } = await import('./client');
     const tools = [
       { name: 'a', description: 'a', input_schema: {} },
@@ -136,7 +136,8 @@ describe('Prompt-Caching', () => {
     expect(out.system).toEqual([{ type: 'text', text: 'SYS', cache_control: { type: 'ephemeral' } }]);
     expect(out.tools[0].cache_control).toBeUndefined();
     expect(out.tools[1].cache_control).toEqual({ type: 'ephemeral' });
-    expect(out.messages[0]).toBe(messages[0]);
+    expect(out.messages[0].content).toEqual([{ type: 'text', text: 'Hallo', cache_control: { type: 'ephemeral' } }]);
+    expect(out.messages[1]).toBe(messages[1]);
     expect(out.messages[2].content).toEqual([{ type: 'text', text: 'Weiter', cache_control: { type: 'ephemeral' } }]);
     expect(messages[2].content).toBe('Weiter');
     expect(tools[1]).not.toHaveProperty('cache_control');

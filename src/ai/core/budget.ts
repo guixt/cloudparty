@@ -103,3 +103,28 @@ export function fitToBudget(args: { system: string; tools: ApiTool[]; messages: 
 
   throw tooLongError(budget, total());
 }
+
+/** Entfernt Gedankengänge. Nötig nach jeder nachträglichen Änderung am Verlauf: sie gelten nur im unveränderten Gespräch. */
+export function stripThinking(messages: ApiMessage[]): ApiMessage[] {
+  return messages.map((m) => (Array.isArray(m.content) && m.content.some((b) => b.type === 'thinking' || b.type === 'redacted_thinking') ? { ...m, content: m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking') } : m));
+}
+
+/** Auf diesen Anteil des Budgets wird gekürzt, damit nicht jede Runde neu gekürzt wird (jede Kürzung entwertet den Cache). */
+export const COMPACT_TARGET = 0.7;
+
+/**
+ * Hält einen laufenden Auftrag im Budget, ohne den Verlauf unnötig anzufassen: Solange er passt, kommt dieselbe Liste
+ * zurück (nur anhängen). Sonst wird einmal deutlich gekürzt und das Ergebnis ist ab dann der Verlauf.
+ */
+export function compactRun(args: { system: string; tools: ApiTool[]; messages: ApiMessage[]; currentFrom: number; budget: number }): { messages: ApiMessage[]; currentFrom: number; compacted: boolean } {
+  const total = estimateTokens(args.system) + estimateTokens(args.tools) + estimateTokens(args.messages);
+  if (total <= args.budget) return { messages: args.messages, currentFrom: args.currentFrom, compacted: false };
+  const messages = stripThinking(args.messages);
+  let out: ApiMessage[];
+  try {
+    out = fitToBudget({ ...args, messages, budget: Math.round(args.budget * COMPACT_TARGET) });
+  } catch {
+    out = fitToBudget({ ...args, messages });
+  }
+  return { messages: out, currentFrom: Math.max(0, args.currentFrom - (messages.length - out.length)), compacted: true };
+}

@@ -460,7 +460,7 @@ describe('Abgeschnittene Antworten', () => {
     const requests = mockFetch([textResponse('ok'), textResponse('ok')]);
     await s.assistant.run('a', s.makeOptions());
     await s.assistant.run('b', { ...s.makeOptions(), maxOutputTokens: 9000 });
-    expect(requests[0].body.max_tokens).toBe(4096);
+    expect(requests[0].body.max_tokens).toBe(32000);
     expect(requests[1].body.max_tokens).toBe(9000);
   });
 

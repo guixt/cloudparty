@@ -26,7 +26,7 @@ export const AI_LIMITS = {
   maxScriptBytes: 20_000,
   maxTextLength: 2_000,
   /** Ausgabegrenze pro Modellaufruf. */
-  maxOutputTokens: 4096,
+  maxOutputTokens: 32000,
   /** Screenshots (Werkzeug look) pro Auftrag. */
   maxScreenshotsPerRun: 2,
   /** Bildsuchen und Bild-Downloads pro Auftrag. */
@@ -38,18 +38,28 @@ export const AI_LIMITS = {
 } as const;
 
 export const AI_MODELS = [
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (empfohlen)' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (stärker, teurer)' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 (empfohlen)' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 (stärker, teurer; Anthropic speichert Daten 30 Tage)' },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (schnell, günstig)' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Vorgänger)' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (Vorgänger)' },
 ] as const;
-export const DEFAULT_AI_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_AI_MODEL = 'claude-sonnet-5-6';
+
+/** Denktiefe (`output_config.effort`). auto = Standard des Modells, beim Planen und Prüfen „hoch“. */
+export const AI_EFFORTS = ['auto', 'low', 'medium', 'high', 'xhigh'] as const;
+export type AiEffort = (typeof AI_EFFORTS)[number];
+/** Haiku wird pro Token deutlich teurer, sobald eine Anfrage länger als 100.000 Tokens ist; ohne eigene Einstellung bleiben wir darunter. */
+export const HAIKU_INPUT_DEFAULT = 95_000;
 
 export const AI_STORAGE_KEYS = {
   apiKey: 'cloudparty.ai.key',
   model: 'cloudparty.ai.model',
   approval: 'cloudparty.ai.approval',
-  maxInput: 'cloudparty.ai.maxInputTokens',
-  maxOutput: 'cloudparty.ai.maxOutputTokens',
+  /** Neue Schlüssel seit der Anhebung der Standardwerte: früher gespeicherte, zu kleine Grenzen gelten nicht weiter. */
+  maxInput: 'cloudparty.ai.maxInputTokens.v2',
+  maxOutput: 'cloudparty.ai.maxOutputTokens.v2',
+  effort: 'cloudparty.ai.effort',
   logLevel: 'cloudparty.ai.logLevel',
   log: 'cloudparty.ai.log',
   vision: 'cloudparty.ai.vision',
@@ -94,13 +104,14 @@ export type AiRunLimits = Record<AiRunLimitKey, number>;
 
 /**
  * Einstellbare Längengrenzen pro Anfrage (in Tokens; ein Token sind etwa 3-4 Zeichen).
- * - output: maximale Länge einer Antwort (max_tokens). Zu klein: lange Aufträge oder Skripte werden abgeschnitten.
+ * - output: maximale Länge einer Antwort (max_tokens). Das Nachdenken des Modells zählt mit; bezahlt wird nur, was entsteht.
  * - input: Obergrenze für alles, was pro Anfrage an die KI geht (Systemanweisung, Weltdaten, Gesprächsverlauf).
  *   Wird sie überschritten, lässt der Assistent zuerst ältere Gesprächsteile weg und kürzt große Werkzeugergebnisse.
  */
 export const AI_TOKEN_LIMITS = {
-  output: { min: 1024, max: 16000, step: 256, default: 4096 },
-  input: { min: 8000, max: 150000, step: 1000, default: 60000 },
+  output: { min: 4096, max: 64000, step: 1024, default: 32000 },
+  // Systemprompt und Werkzeugliste belegen allein geschätzt rund 45.000 Tokens.
+  input: { min: 60000, max: 600000, step: 5000, default: 150000 },
 } as const;
 
 /**

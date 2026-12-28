@@ -1,9 +1,9 @@
 import { useState, type KeyboardEvent } from 'react';
-import { AI_MODELS, AI_RUN_LIMITS, AI_TOKEN_LIMITS, type AiRunLimitKey } from '../../../shared/aiTools';
+import { AI_MODELS, AI_RUN_LIMITS, AI_TOKEN_LIMITS, type AiEffort, type AiRunLimitKey } from '../../../shared/aiTools';
 import type { AssistantApi } from '../api';
 import { BridgeSettings } from './BridgeSettings';
 import type { NotesMode } from '../../../shared/notes';
-import { getNotesMode, getReflect, setNotesMode, setReflect, getReviewAfterRun, getRoleModel, setReviewAfterRun, setRoleModel, type ModelRole } from '../core/settings';
+import { getEffort, setEffort, getNotesMode, getReflect, setNotesMode, setReflect, getReviewAfterRun, getRoleModel, setReviewAfterRun, setRoleModel, type ModelRole } from '../core/settings';
 import { getRunLimits, getStoredRunLimits, isLongRunMode, resetRunLimits, setLongRunMode, setStoredRunLimits } from '../core/runLimits';
 import { LOG_LEVELS, clearLog, exportLog, getLogEntries, getLogLevel, setLogLevel, type LogLevel } from '../core/log';
 
@@ -284,6 +284,24 @@ export function SettingsDialog({ api, explain, onClose }: { api: AssistantApi; e
                 <div className="ai-limit-hint cp-muted">{hint}</div>
               </div>
             ))}
+            <label className="cp-label">
+              Denktiefe
+              <select
+                className="cp-select"
+                data-testid="ai-effort"
+                value={getEffort()}
+                onChange={(e) => {
+                  setEffort(e.target.value as AiEffort);
+                  force((n) => n + 1);
+                }}
+              >
+                <option value="auto">Automatisch (beim Planen und Prüfen hoch)</option>
+                <option value="low">Niedrig – schnell und günstig</option>
+                <option value="medium">Mittel</option>
+                <option value="high">Hoch – für schwierige Bauten</option>
+                <option value="xhigh">Sehr hoch – langsam und teuer</option>
+              </select>
+            </label>
             <label className="ai-radio">
               <input
                 type="checkbox"
@@ -304,9 +322,9 @@ export function SettingsDialog({ api, explain, onClose }: { api: AssistantApi; e
                 data-testid="ai-roles-preset"
                 title="Planen mit Sonnet, Ausführen mit Haiku, Prüfen mit Sonnet (nicht automatisch)"
                 onClick={() => {
-                  setRoleModel('plan', 'claude-sonnet-5-5');
+                  setRoleModel('plan', 'claude-sonnet-5-6');
                   setRoleModel('exec', 'claude-haiku-5-5');
-                  setRoleModel('review', 'claude-sonnet-5-5');
+                  setRoleModel('review', 'claude-sonnet-5-6');
                   setReviewAfterRun(false);
                   force((n) => n + 1);
                 }}
@@ -351,7 +369,7 @@ export function SettingsDialog({ api, explain, onClose }: { api: AssistantApi; e
             <LimitField
               id="ai-max-output"
               label="Maximale Antwortlänge"
-              hint="Wird eine Antwort abgeschnitten (z. B. bei großen Bauaufträgen oder langen Skripten), erhöhe diesen Wert. Längere Antworten kosten mehr."
+              hint="Das Nachdenken der KI zählt mit. Wird eine Antwort abgeschnitten, erhöhe diesen Wert. Bezahlt wird nur, was die KI wirklich schreibt."
               range={AI_TOKEN_LIMITS.output}
               value={settings.maxOutputTokens}
               onChange={(value) => {

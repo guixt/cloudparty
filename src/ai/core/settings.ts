@@ -4,7 +4,7 @@
  * (Standard https://api.anthropic.com) – gedacht für Tests und eigene Proxys.
  */
 import { DEFAULT_NOTES_MODE, type NotesMode } from '../../../shared/notes';
-import { AI_MODELS, AI_STORAGE_KEYS, AI_TOKEN_LIMITS, DEFAULT_AI_APPROVAL, DEFAULT_AI_MODEL, type AiApprovalMode } from '../../../shared/aiTools';
+import { AI_MODELS, AI_STORAGE_KEYS, AI_TOKEN_LIMITS, DEFAULT_AI_APPROVAL, DEFAULT_AI_MODEL, AI_EFFORTS, type AiApprovalMode, type AiEffort } from '../../../shared/aiTools';
 
 export const BASE_URL_KEY = 'cloudparty.ai.baseUrl';
 export const DEFAULT_BASE_URL = 'https://api.anthropic.com';
@@ -106,6 +106,22 @@ export function getTokenLimits(): { maxInputTokens: number; maxOutputTokens: num
     maxInputTokens: clampLimit(read(AI_STORAGE_KEYS.maxInput), AI_TOKEN_LIMITS.input),
     maxOutputTokens: clampLimit(read(AI_STORAGE_KEYS.maxOutput), AI_TOKEN_LIMITS.output),
   };
+}
+/** Hat der Nutzer die Eingabegrenze selbst eingestellt? */
+export function hasOwnInputLimit(): boolean {
+  return read(AI_STORAGE_KEYS.maxInput) !== '';
+}
+/** Denktiefe; unbekannte Werte ergeben auto. */
+export function getEffort(): AiEffort {
+  const v = read(AI_STORAGE_KEYS.effort) as AiEffort;
+  return AI_EFFORTS.includes(v) ? v : 'auto';
+}
+export function setEffort(effort: AiEffort): void {
+  try {
+    storage()?.setItem(AI_STORAGE_KEYS.effort, effort);
+  } catch {
+    /* ignorieren */
+  }
 }
 export function setTokenLimits(limits: { maxInputTokens?: number; maxOutputTokens?: number }): void {
   try {

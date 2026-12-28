@@ -180,9 +180,9 @@ describe('SettingsDialog', () => {
     });
     expect(getRoleModel('plan')).toBe('claude-opus-5-5');
     act(() => q('ai-roles-preset')!.click());
-    expect(getRoleModel('plan')).toBe('claude-sonnet-5-5');
+    expect(getRoleModel('plan')).toBe('claude-sonnet-5-6');
     expect(getRoleModel('exec')).toBe('claude-haiku-5-5');
-    expect(getRoleModel('review')).toBe('claude-sonnet-5-5');
+    expect(getRoleModel('review')).toBe('claude-sonnet-5-6');
     expect(q<HTMLInputElement>('ai-review-after')!.disabled).toBe(false);
     act(() => q('ai-review-after')!.click());
     expect(getReviewAfterRun()).toBe(true);

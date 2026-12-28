@@ -25,7 +25,7 @@ afterEach(() => {
 describe('Modelle je Rolle', () => {
   it('ohne Einstellung gilt das Hauptmodell; ungültige Werte werden ignoriert', () => {
     expect(getRoleModel('plan')).toBe('');
-    expect(getEffectiveModel('exec')).toBe('claude-sonnet-5-5');
+    expect(getEffectiveModel('exec')).toBe('claude-sonnet-5-6');
     setRoleModel('plan', 'claude-opus-5-5');
     setRoleModel('exec', 'quatsch');
     expect(getRoleModel('plan')).toBe('claude-opus-5-5');
@@ -49,7 +49,7 @@ describe('Modelle je Rolle', () => {
     await run({});
     await run({ model: 'claude-haiku-5-5' });
     await run({ model: 'claude-opus-5-5', mode: 'plan' });
-    expect(requests.map((r) => r.body.model)).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5']);
+    expect(requests.map((r) => r.body.model)).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5']);
     expect(requests[0].body.system).not.toBeUndefined();
     const sys = (r: (typeof requests)[number]) => JSON.stringify(r.body.system);
     expect(sys(requests[2])).toContain('Planungsmodus (nur planen');

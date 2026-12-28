@@ -14,7 +14,7 @@ import { addNote, listNotes, type NotesCtx } from './store';
 export const REFLECT_MAX_TIPS = MAX_TIPS;
 /** Höchstens so viele Fehler-Erfolg-Paare werden dem Modell gezeigt. */
 export const REFLECT_MAX_RECOVERIES = 4;
-const REFLECT_MAX_TOKENS = 600;
+const REFLECT_MAX_TOKENS = 4000;
 const CLIP = 300;
 
 /** Ein Werkzeugaufruf, wie ihn die Ergebnisschleife sieht. */

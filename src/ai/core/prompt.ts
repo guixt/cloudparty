@@ -38,7 +38,7 @@ export function outputBudget(maxOutputTokens: number): { tokens: number; words: 
 /** Hinweis auf die Antwortlänge für alle Prompts (auch die Editor-KI). */
 export function outputLimitNote(maxOutputTokens: number): string {
   const b = outputBudget(maxOutputTokens);
-  return `Längengrenze: Deine Antwort darf höchstens ${b.tokens.toLocaleString('de-DE')} Tokens lang sein (etwa ${b.words.toLocaleString('de-DE')} Wörter, einschließlich Werkzeugaufrufen und Code). Plane so, dass du darunter bleibst; was darüber hinausgeht, wird abgeschnitten und nicht ausgeführt.`;
+  return `Längengrenze: Deine Antwort darf höchstens ${b.tokens.toLocaleString('de-DE')} Tokens lang sein (etwa ${b.words.toLocaleString('de-DE')} Wörter, einschließlich Nachdenken, Werkzeugaufrufen und Code). Plane so, dass du darunter bleibst; was darüber hinausgeht, wird abgeschnitten und nicht ausgeführt.`;
 }
 
 /** Zusatz für den Planungsmodus: ausführliche Bauanleitungen, damit ein günstigeres Modell die Knoten wörtlich ausführen kann. */
