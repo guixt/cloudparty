@@ -24,6 +24,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `src/plan/` – Pläne für lange KI-Aufträge (`core`, `editor`, `run`).
 - `src/graph/` – Logik-Graph-Editor und KI-Unterstützung (`editor`, `ai`).
 - `src/site/` – Bauplan (`core` Zugriff, `ui` Overlay und Abschnitt, `templates` Möblierung); Vertrag `shared/site.ts`, Doku `docs/bauplan.md`.
+- `src/tour/` – Kamerafahrten und Video-Export; Vertrag `shared/tour.ts`, Doku `docs/kamerafahrt.md`.
 - `src/library/` – Bibliothek wiederverwendbarer Objekte und Gruppen.
 - `src/net/` – Client-Netz: Verbindung, Synchronisation, Chat, entfernte Avatare.
 - `src/ui/shell/` – Shell mit Menüs, Weltwahl und Anmeldung; `src/ui/graphics/` Grafik-Einstellungen.
@@ -52,6 +53,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - Grenzen in Prompts kommen aus `getRunLimits` (`src/ai/core/runLimits.ts`), nie als feste Zahlen.
 - Grundformen teilen Material (Pool in `src/world/entities/materials.ts`) und werden meist als Instanzen gezeichnet: Aussehen nur über Store oder `updateMainMaterials` ändern, nie `mesh.material` direkt. Hervorhebung über `src/world/highlightProxy.ts`.
 - Fenster und schwere Bibliotheken (CodeMirror, glTF) laden über `src/ui/lazy.tsx` bzw. dynamischen Import; nicht statisch importieren.
+- Was sich mit der Zeit bewegt, liest `gameClock.now()` (`src/core/clock.ts`), nie `performance.now()`; sonst ruckelt es im Video-Export.
 - Hilfsobjekte im Baumodus mit `markBuildOnly` kennzeichnen, sonst stehen sie in `look`-Bildern.
 - `localStorage`-Schlüssel der KI stehen in `AI_STORAGE_KEYS` (`shared/aiTools/limits.ts`).
 

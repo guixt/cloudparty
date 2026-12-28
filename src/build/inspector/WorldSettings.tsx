@@ -2,6 +2,7 @@ import { useStore } from 'zustand';
 import type { EnvironmentSpec, SkyPreset } from '../../../shared/types';
 import type { GameContext } from '../../core/context';
 import { labelForRef } from '../catalog';
+import { TourSection } from '../../tour/ui/TourSection';
 import { SiteSection } from '../../site/ui/SiteSection';
 import { Field, NumField, Section, TextField } from '../fields';
 
@@ -57,6 +58,7 @@ export function WorldSettings({ ctx }: { ctx: GameContext }) {
         </div>
       </Section>
       <SiteSection ctx={ctx} />
+      <TourSection ctx={ctx} />
       <Section title={`Objekte (${order.length})`}>
         <div className="cpb-list">
           {order.map((id) => {

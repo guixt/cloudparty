@@ -4,6 +4,7 @@
  */
 import type { HostToWorker, WorkerToHost } from './commands';
 import { createSandbox, hardenGlobals, hardenIntrinsics, SandboxCompileError, type Sandbox } from './sandbox';
+import { StepTimers } from './stepTimers';
 
 const scope = self as unknown as {
   postMessage(message: unknown): void;
@@ -11,9 +12,9 @@ const scope = self as unknown as {
 };
 const nativePost = scope.postMessage.bind(scope);
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
-const nativeSetInterval = globalThis.setInterval.bind(globalThis);
 const nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
-const nativeClearInterval = globalThis.clearInterval.bind(globalThis);
+const nativeNow = Date.now.bind(Date);
+const timers = new StepTimers({ set: (fn, ms) => nativeSetTimeout(fn, ms), clear: (h) => nativeClearTimeout(h as number), now: nativeNow });
 
 function send(message: WorkerToHost): void {
   try {
@@ -40,11 +41,12 @@ scope.onmessage = (event) => {
         post: (cmd) => send({ type: 'cmd', cmd }),
         log: (level, message) => send({ type: 'log', level, message }),
         timers: {
-          setTimeout: (fn, ms) => nativeSetTimeout(fn, ms),
-          setInterval: (fn, ms) => nativeSetInterval(fn, ms),
-          clearTimeout: (h) => nativeClearTimeout(h as number),
-          clearInterval: (h) => nativeClearInterval(h as number),
+          setTimeout: timers.setTimeout,
+          setInterval: timers.setInterval,
+          clearTimeout: timers.clear,
+          clearInterval: timers.clear,
         },
+        now: timers.now,
         enter: () => {
           if (depth++ === 0) send({ type: 'busy' });
         },
@@ -64,6 +66,13 @@ scope.onmessage = (event) => {
     sandbox?.updateSnapshot(msg.snapshot);
   } else if (msg.type === 'world') {
     sandbox?.updateWorld(msg.view);
+  } else if (msg.type === 'clock') {
+    if (msg.op === 'hold') timers.hold();
+    else if (msg.op === 'release') timers.release();
+    else {
+      timers.advance(Number(msg.ms) || 0);
+      send({ type: 'stepped' });
+    }
   }
 };
 

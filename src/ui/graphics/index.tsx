@@ -7,6 +7,7 @@ import { useStore } from 'zustand';
 import type { GameContext, GameModule } from '../../core/context';
 import type { PanelProps } from '../../core/ui';
 import { OVERRIDE_RULES, QUALITY_LEVELS, QUALITY_PRESETS, isQualityLevel, type QualityFeatures, type QualityLevel } from '../../engine/quality';
+import { gameClock } from '../../core/clock';
 import { bindHardwareScaling, createAutoQuality, type AutoQuality } from '../../engine/qualityAuto';
 import { graphicsUi, setGraphicsOpen, setShowFps } from './state';
 import './graphics.css';
@@ -249,7 +250,10 @@ const mod: GameModule = {
       /* ohne Info */
     }
     autoHandle = createAutoQuality({ quality: ctx.quality, hints: { renderer, userAgent: typeof navigator === 'undefined' ? null : navigator.userAgent } });
-    const observer = ctx.scene.onBeforeRenderObservable.add(() => autoHandle?.onFrame(ctx.engine.getDeltaTime()));
+    const observer = ctx.scene.onBeforeRenderObservable.add(() => {
+      // Beim Video-Export zählt die Bildzeit nicht: Die Stufe soll mittendrin nicht wechseln.
+      if (!gameClock.isHeld) autoHandle?.onFrame(ctx.engine.getDeltaTime());
+    });
     cleanups.push(() => ctx.scene.onBeforeRenderObservable.remove(observer));
   },
   dispose() {

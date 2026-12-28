@@ -2,12 +2,14 @@
  * Paket 7: Skript-Laufzeit. Ein Web Worker pro Objekt-Skript (Sandbox, Zeitlimit).
  * Öffentliche Hilfen für andere Pakete: getScriptStatus, restartScript.
  */
+import { gameClock } from '../../core/clock';
 import type { GameContext, GameModule } from '../../core/context';
 import { createEntityFromPrefab } from '../../world/entities/prefabs';
 import { ScriptHost, type WorkerLike } from './host';
 import { installAudioUnlock, playNamedSound, playTone } from './sound';
 
 let host: ScriptHost | null = null;
+let leaveClock: (() => void) | null = null;
 let removeUnlock: (() => void) | null = null;
 
 export function getScriptStatus(entityId: string): 'running' | 'stopped' | 'error' | 'none' {
@@ -40,10 +42,14 @@ const mod: GameModule = {
       },
       createWorker,
     );
+    const h = host;
+    leaveClock = gameClock.join({ hold: () => h.holdClock(), step: (ms) => h.stepClock(ms), release: () => h.releaseClock() });
     host.attach();
     host.startAll();
   },
   dispose() {
+    leaveClock?.();
+    leaveClock = null;
     host?.dispose();
     host = null;
     removeUnlock?.();

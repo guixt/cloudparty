@@ -26,7 +26,7 @@ export const MAX_TRUNCATIONS = 4;
  * Werkzeuge, die auf Bilddarstellung, Zeitgeber oder das Netz warten, dürfen nicht endlos hängen:
  * Läuft das App-Fenster im Hintergrund, pausiert der Browser Bildschirmaufnahmen und drosselt Zeitgeber stark.
  */
-export const TOOL_TIMEOUT_MS: Record<string, number> = { look: 30_000, script_test: 40_000, search_images: 30_000, use_image: 40_000, use_texture: 40_000 };
+export const TOOL_TIMEOUT_MS: Record<string, number> = { look: 30_000, tour_check: 60_000, script_test: 40_000, search_images: 30_000, use_image: 40_000, use_texture: 40_000 };
 const TIMEOUT_TEXT = 'Zeitüberschreitung: Das Werkzeug hat nicht rechtzeitig geantwortet (oft, weil das App-Fenster im Hintergrund war und der Browser Bilder und Zeitgeber anhält). Prüfe mit get_world oder what_changed, was schon passiert ist, und mache ohne dieses Werkzeug weiter.';
 
 /** Wartet auf das Werkzeug, bricht aber bei Stopp (null) oder Zeitüberschreitung ab. */
@@ -74,6 +74,7 @@ export interface AssistantDeps {
   getAvatar(): { position: Vec3; yaw: number } | null;
   getHistory(): HistoryLike | null;
   /** Screenshot der Welt (Werkzeug look); fehlt es, sind Screenshots nicht verfügbar. */
+  tours?: import('../../tour/host').TourHost;
   captureView?(req: import('./capture').ViewRequest): Promise<string | null>;
   /** Lädt ein Bild und liefert eine verkleinerte JPEG-Daten-URL (Werkzeug use_image). */
   fetchImage?(url: string): Promise<{ dataUrl: string; width: number; height: number } | null>;
@@ -180,7 +181,7 @@ export function createAssistant(deps: AssistantDeps): AssistantApi {
     const createdSince = () => store.getState().order.filter((id) => !startIds.has(id));
     const runLimits = getRunLimits();
     const { changedSince } = trackChanges(store);
-    const toolCtx = { store, bus, createdSince, changedSince, getAvatar: deps.getAvatar, confirm, ask, autoApprove: settings.getApproval() === 'auto', vision: settings.getVision(), captureView: deps.captureView, imageSearch: settings.getImageSearch(), fetchImage: deps.fetchImage };
+    const toolCtx = { store, bus, createdSince, changedSince, getAvatar: deps.getAvatar, confirm, ask, autoApprove: settings.getApproval() === 'auto', vision: settings.getVision(), captureView: deps.captureView, tours: deps.tours, imageSearch: settings.getImageSearch(), fetchImage: deps.fetchImage };
 
     try {
       let finished = false;

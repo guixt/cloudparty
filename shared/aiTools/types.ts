@@ -79,7 +79,12 @@ export type AiToolName =
   | 'site_set'
   | 'check_zone'
   | 'place'
-  | 'layout';
+  | 'layout'
+  | 'tour_get'
+  | 'tour_set'
+  | 'tour_template'
+  | 'tour_check'
+  | 'tour_export';
 
 export interface AiToolDefinition {
   name: AiToolName;

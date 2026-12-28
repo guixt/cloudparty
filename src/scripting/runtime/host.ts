@@ -101,6 +101,9 @@ export class ScriptHost {
   private spawned = new Map<string, Set<string>>();
   private spawnTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private spawnRate = new Map<string, RateLimiter>();
+  /** Angehaltene Zeit (ms wie Date.now) während eines Video-Exports, sonst null. */
+  private heldAt: number | null = null;
+  private stepWaiters = new Map<Rec, () => void>();
   private viewTimer?: ReturnType<typeof setInterval>;
   private objectsDirty = true;
 
@@ -276,7 +279,7 @@ export class ScriptHost {
       this.emitLog(id, 'error', message);
       return;
     }
-    const now = Date.now();
+    const now = this.now();
     const rec: Rec = {
       id,
       worker,
@@ -386,13 +389,16 @@ export class ScriptHost {
         rec.handlers = new Set(names);
         this.arm(rec, true);
         if (rec.handlers.has('onTick')) {
-          rec.lastTickAt = Date.now();
-          rec.tickTimer = setInterval(() => this.tick(rec), 1000 / SCRIPT_TICK_HZ);
+          rec.lastTickAt = this.now();
+          rec.tickTimer = setInterval(() => {
+            if (this.heldAt === null) this.tick(rec);
+          }, 1000 / SCRIPT_TICK_HZ);
         }
         if (rec.wantsWorld) {
           this.post(rec, { type: 'world', view: this.buildView(true) });
           this.ensureViewTimer();
         }
+        if (this.heldAt !== null) this.post(rec, { type: 'clock', op: 'hold' });
         this.send(rec, 'onStart', []);
         const queued = rec.queue.splice(0);
         for (const item of queued) this.send(rec, item.name, item.args);
@@ -408,6 +414,9 @@ export class ScriptHost {
         this.arm(rec, true);
         return;
       }
+      case 'stepped':
+        this.stepWaiters.get(rec)?.();
+        return;
       case 'busy':
         rec.busy = true;
         this.arm(rec, false);
@@ -477,9 +486,56 @@ export class ScriptHost {
     this.send(rec, name, args);
   }
 
+  // ------------------------------------------------------------ Spieluhr (Video-Export)
+
+  private now(): number {
+    return this.heldAt ?? Date.now();
+  }
+
+  holdClock(): void {
+    if (this.heldAt !== null) return;
+    this.heldAt = Date.now();
+    for (const rec of this.recs.values()) if (rec.phase === 'ready') this.post(rec, { type: 'clock', op: 'hold' });
+  }
+
+  /** Stellt alle Skripte um `ms` weiter und wartet, bis ihre Befehle eingetroffen sind (hängende Skripte höchstens 250 ms). */
+  async stepClock(ms: number): Promise<void> {
+    if (this.heldAt === null) return;
+    this.heldAt += ms;
+    const waits: Promise<void>[] = [];
+    for (const rec of this.recs.values()) {
+      if (rec.phase !== 'ready' || rec.dead) continue;
+      if (rec.handlers.has('onTick') && this.heldAt - rec.lastTickAt >= 1000 / SCRIPT_TICK_HZ - 1) this.tick(rec);
+      waits.push(
+        new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(guard);
+            this.stepWaiters.delete(rec);
+            resolve();
+          };
+          const guard = setTimeout(done, 250);
+          this.stepWaiters.set(rec, done);
+        }),
+      );
+      this.post(rec, { type: 'clock', op: 'step', ms });
+    }
+    await Promise.all(waits);
+  }
+
+  releaseClock(): void {
+    if (this.heldAt === null) return;
+    const shift = Date.now() - this.heldAt;
+    this.heldAt = null;
+    for (const rec of this.recs.values()) {
+      rec.startedAt += shift;
+      rec.lastTickAt += shift;
+      if (rec.phase === 'ready') this.post(rec, { type: 'clock', op: 'release' });
+    }
+  }
+
   private tick(rec: Rec): void {
     if (rec.dead || rec.tickOutstanding) return;
-    const now = Date.now();
+    const now = this.now();
     const dt = (now - rec.lastTickAt) / 1000;
     rec.lastTickAt = now;
     rec.tickOutstanding = true;

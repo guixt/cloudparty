@@ -9,6 +9,7 @@
  * Bausteine, Avatare; ohne Wasserflächen, Becken und Marker. Brechung zeigt nur den dunklen Beckenboden (`cpWaterBed`),
  * Löschfarbe des Renderziels ist die Tiefenfarbe.
  */
+import { gameClock } from '../../core/clock';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
@@ -300,7 +301,7 @@ export class WaterManager {
         this.elapsed = 99;
       }),
     );
-    this.lastTime = performance.now();
+    this.lastTime = gameClock.now();
     this.frame = scene.onBeforeRenderObservable.add(() => this.update());
   }
 
@@ -334,7 +335,7 @@ export class WaterManager {
   }
 
   private update(): void {
-    const now = performance.now();
+    const now = gameClock.now();
     const dt = Math.min(0.1, (now - this.lastTime) / 1000);
     this.lastTime = now;
     if (this.dirty) this.rebuildLists();

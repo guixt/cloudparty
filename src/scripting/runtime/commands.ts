@@ -82,13 +82,16 @@ export type HostToWorker =
   | { type: 'init'; source: string; snapshot: EntitySnapshot }
   | { type: 'event'; seq: number; name: string; args: unknown[] }
   | { type: 'snapshot'; snapshot: EntitySnapshot }
-  | { type: 'world'; view: Partial<WorldView> };
+  | { type: 'world'; view: Partial<WorldView> }
+  /** Video-Export: Zeitgeber anhalten, um `ms` weiterstellen (Antwort `stepped`), wieder freigeben. */
+  | { type: 'clock'; op: 'hold' | 'step' | 'release'; ms?: number };
 
 export type WorkerToHost =
   | { type: 'booted' }
   | { type: 'ready'; handlers: string[] }
   | { type: 'fatal'; message: string }
   | { type: 'done'; seq: number }
+  | { type: 'stepped' }
   | { type: 'busy' }
   | { type: 'idle' }
   | { type: 'cmd'; cmd: ScriptCommand }

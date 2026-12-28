@@ -3,6 +3,7 @@
  * Test-Hook: nach `init` steht der Assistent als `window.__cloudpartyAi` bereit.
  */
 import type { GameModule } from '../../core/context';
+import { createTourHost } from '../../tour/host';
 import { captureView } from './capture';
 import { fetchImageAsDataUrl } from './imageFetch';
 import { runtime as buildRuntime } from '../../build/runtime';
@@ -52,6 +53,7 @@ const mod: GameModule = {
       getAvatar: () => ({ position: [...ctx.localAvatar.presence.position], yaw: ctx.localAvatar.presence.yaw }),
       getHistory: () => buildRuntime.history,
       captureView: (req) => captureView(ctx, req),
+      tours: createTourHost(ctx),
       fetchImage: (url) => fetchImageAsDataUrl(url),
     });
     (globalThis as { __cloudpartyAi?: AssistantApi }).__cloudpartyAi = assistant;

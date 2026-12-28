@@ -43,6 +43,7 @@ import './batchTools';
 import './pathTools';
 import './shapeTools';
 import './siteTools';
+import './tourTools';
 import './layoutTools';
 import { getHandler, registerHandlers } from './registry';
 import { ToolError, fail, isObj, num, vec, coord, size, color, str, oneOf, int, obj, checkUrl, parseMaterial, parsePhysics, parseParticles, parseState } from './validate';
@@ -69,6 +70,8 @@ export interface ToolContext {
   fetchImage?(url: string): Promise<{ dataUrl: string; width: number; height: number } | null>;
   /** Rendert die Welt aus einer Kamera und liefert ein Base64-JPEG (ohne Präfix) oder null. */
   captureView?(req: import('./capture').ViewRequest): Promise<string | null>;
+  /** Kamerafahrten: Prüfung gegen die Szene, Vorschaubilder, Video-Export. */
+  tours?: import('../../tour/host').TourHost;
   /** Ids der Objekte, die seit Start des Auftrags neu entstanden und noch vorhanden sind. */
   createdSince?(): string[];
   /** Neu, entfernt und geändert seit Start des Auftrags (für what_changed). */

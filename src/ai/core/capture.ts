@@ -153,7 +153,7 @@ const captureCameras = new WeakMap<Scene, { bare?: ArcRotateCamera; full?: ArcRo
  * über einen Zeitgeber; bis dahin fehlen der Kamera alle Effekte. Eine Aufnahme direkt danach war zu dunkel oder ließ (mit
  * Verdeckung) das alte Bild der Spielkamera auf der Leinwand stehen. Im verborgenen Tab käme die Meldung noch viel später.
  */
-function createCameraNow(name: string, scene: Scene): ArcRotateCamera {
+export function createCameraNow(name: string, scene: Scene): ArcRotateCamera {
   const later = TimingTools.SetImmediate;
   const actions: Array<() => void> = [];
   TimingTools.SetImmediate = (action) => void actions.push(action);
@@ -252,7 +252,7 @@ export function hideBuildHelpers(scene: Scene): () => void {
  * auf die Leinwand und dort steht weiter das Bild der Spielkamera. Ab READY_WAIT_MS genügen die Meshes der Objekte, ab
  * ENTITY_WAIT_MS nur noch die Nachbearbeitung (z. B. wenn ein Modell nie fertig lädt).
  */
-function readyFor(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, camera: ArcRotateCamera, waited: number): boolean {
+export function readyFor(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, camera: ArcRotateCamera, waited: number): boolean {
   const { scene, engine } = ctx;
   scene.incrementRenderId(); // sonst gilt das Prüfergebnis des letzten Bildes weiter
   const all = scene.isReady(false); // auch bei „nein“ aufrufen: stößt das Übersetzen aller Materialien an
@@ -512,9 +512,22 @@ export function applyCaptureFilter(
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+/** Gesetzt, solange Kamerafahrt-Bilder oder ein Video entstehen: Einzelaufnahmen scheitern dann sofort statt zu warten. */
+let lockedBy: string | null = null;
+
+/** Hält alle Einzelaufnahmen an, bis die zurückgegebene Funktion gerufen wird (wartet laufende ab). */
+export async function lockCaptures(reason: string): Promise<() => void> {
+  if (lockedBy) throw new CaptureError(lockedBy);
+  lockedBy = reason;
+  await queue;
+  return () => {
+    lockedBy = null;
+  };
+}
 
 /** Aufnahme; gleichzeitige Aufrufe laufen nacheinander (gemeinsame Kamera, Filter und Markierungen). */
 export function captureView(ctx: Pick<GameContext, 'scene' | 'engine' | 'entityNodes'>, req: ViewRequest): Promise<string | null> {
+  if (lockedBy) return Promise.reject(new CaptureError(lockedBy));
   const run = queue.then(() => captureNow(ctx, req));
   queue = run.catch(() => undefined);
   return run;

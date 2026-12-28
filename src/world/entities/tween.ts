@@ -3,6 +3,7 @@
  * die Knoten gleiten nur über die gewünschte Dauer dorthin. Mit `orbit` bewegt sich eine ganze Gruppe wie ein starrer Körper
  * auf einer Kreisbahn um einen Drehpunkt (Riesenrad, Zugbrücke, Tür).
  */
+import { gameClock } from '../../core/clock';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { EntitySpec, Vec3 } from '../../../shared/types';
@@ -38,7 +39,7 @@ export class TweenManager {
 
   constructor(
     private readonly ctx: GameContext,
-    private readonly now: () => number = () => performance.now(),
+    private readonly now: () => number = () => gameClock.now(),
   ) {
     const observer = ctx.scene.onBeforeRenderObservable.add(() => this.step());
     this.disposers.push(

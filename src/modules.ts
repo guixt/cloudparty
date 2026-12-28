@@ -25,6 +25,7 @@ import aiCore from './ai/core';
 import aiBridge from './ai/bridge';
 import aiUi from './ai/ui';
 import planRun from './plan/run';
+import tour from './tour';
 
 export const modules: GameModule[] = [
   persistence, // 3
@@ -49,4 +50,5 @@ export const modules: GameModule[] = [
   aiBridge, // MCP-Brücke (Claude Desktop)
   aiUi, // 14
   planRun, // 29
+  tour, // Kamerafahrten
 ];

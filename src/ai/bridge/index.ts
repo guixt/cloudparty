@@ -8,6 +8,7 @@ import { GUIDE_TOOL, type NotesSnapshot } from '../../../shared/mcpBridge';
 import type { GameContext, GameModule } from '../../core/context';
 import { PLAYBOOK_NOTES } from '../knowledge';
 import { listNotes, listRecipes, listWishes } from '../notes';
+import { createTourHost } from '../../tour/host';
 import { captureView } from '../core/capture';
 import { fetchImageAsDataUrl } from '../core/imageFetch';
 import { buildSystemPrompt } from '../core/prompt';
@@ -50,7 +51,7 @@ export function createRunner(ctx: Pick<GameContext, 'store' | 'bus' | 'localAvat
       imageSearch: getImageSearch(),
       createdSince: tracker.createdSince,
       changedSince: tracker.changedSince,
-      ...(ctx.scene ? { captureView: (req) => captureView(ctx as GameContext, req) } : {}),
+      ...(ctx.scene ? { captureView: (req) => captureView(ctx as GameContext, req), tours: createTourHost(ctx as GameContext) } : {}),
       fetchImage: (url) => fetchImageAsDataUrl(url),
       author,
     };

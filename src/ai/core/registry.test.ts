@@ -87,9 +87,14 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['check_zone', false],
   ['place', true],
   ['layout', true],
+  ['tour_get', false],
+  ['tour_set', true],
+  ['tour_template', true],
+  ['tour_check', false],
+  ['tour_export', false],
 ];
-const EXPECTED_JSON_LENGTH = 122432;
-const EXPECTED_JSON_SHA256 = '1875665ffb66da75f61dd124c61bb68c80079cb9d2ef45e4c9c0ebefecb8338b';
+const EXPECTED_JSON_LENGTH = 129896;
+const EXPECTED_JSON_SHA256 = 'badd84660906e5796ec716c5bfc7919d246dcae7d9d7b17084a44fc9988bf00a';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

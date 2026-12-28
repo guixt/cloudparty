@@ -7,6 +7,7 @@ import type { QualityFeatures } from '../../quality';
 import type { EnvironmentFeature, EnvironmentHandle } from '../features';
 import type { Island } from '../island';
 import { DEFAULT_ISLAND } from '../../../../shared/types';
+import { gameClock } from '../../../core/clock';
 import { createCycleState, cycleEnvironment, timeOfDay, type CycleState } from '../nature/dayCycle';
 import { blocksGrass, footprintRects } from '../nature/footprints';
 import { createGrass, type Grass } from '../nature/grass';
@@ -18,10 +19,10 @@ import { parseLightDirection } from '../presets';
 const CYCLE_INTERVAL = 0.1;
 const FOOTPRINT_DEBOUNCE = 0.6;
 
-/** Zeitquelle des Tageszyklus (ms). Test-Haken: `window.__cpClock = () => ms` ersetzt `Date.now()`. */
+/** Zeitquelle des Tageszyklus (ms). Test-Haken: `window.__cpClock = () => ms` ersetzt die Spieluhr. */
 export function cycleNow(): number {
   const hook = (globalThis as { __cpClock?: () => number }).__cpClock;
-  return typeof hook === 'function' ? hook() : Date.now();
+  return typeof hook === 'function' ? hook() : gameClock.wallNow();
 }
 
 function guard<T>(label: string, fn: () => T): T | undefined {

@@ -97,6 +97,9 @@ export interface GameEvents {
   // --- Plan-Board ---
   /** Ein Plan wurde angelegt, geändert oder gelöscht (planId leer = Pläne neu geladen). */
   'plan.changed': { planId: string };
+  // --- Kamerafahrten ---
+  /** Eine Kamerafahrt wurde angelegt, geändert oder gelöscht. */
+  'tour.changed': Record<string, never>;
   // --- Bauplan ---
   /** Geschosse, Zonen, Linien oder Öffnungen haben sich geändert. */
   'site.changed': Record<string, never>;
