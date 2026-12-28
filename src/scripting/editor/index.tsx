@@ -6,8 +6,11 @@ import { useStore } from 'zustand';
 import type { GameContext, GameModule, } from '../../core/context';
 import type { PanelProps } from '../../core/ui';
 import { closeEditor, consoleStore, editorUi, openEditor } from './editorState';
-import ScriptEditorWindow from './ScriptEditorWindow';
+import { lazyWindow } from '../../ui/lazy';
 import './editor.css';
+
+/** Erst beim ersten Öffnen laden (CodeMirror ist groß). */
+const ScriptEditorWindow = lazyWindow(async () => (await import('./ScriptEditorWindow')).default, closeEditor);
 
 function tryOpen(ctx: GameContext, entityId: string): void {
   if (!ctx.store.getState().entities[entityId]) return;

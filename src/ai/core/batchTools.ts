@@ -66,18 +66,19 @@ function snapshot(state: WorldState, counters: RunCounters): Snapshot {
 /** Setzt die Welt über Store-Aktionen auf den Schnappschuss zurück (Entities, Reihenfolge, Umgebung, Extensions). */
 export function restoreSnapshot(ctx: ToolContext, snap: Snapshot): void {
   const store = ctx.store;
+  const back = { ...opts, stamp: false }; // der alte Stand kommt samt altem Urheber zurück
   // 1. Neue Objekte entfernen.
   for (const id of [...store.getState().order]) if (!snap.entities[id]) store.getState().removeEntity(id, opts);
   // 2. Geänderte Objekte zurücksetzen, entfernte wieder anlegen (zunächst hinten angehängt).
   for (const id of snap.order) {
     const prev = snap.entities[id];
     const now = store.getState().entities[id];
-    if (!now) store.getState().addEntity(prev, opts);
+    if (!now) store.getState().addEntity(prev, back);
     else if (now !== prev) {
       // updateEntity führt flach zusammen: Felder, die es vorher nicht gab, mit undefined löschen.
       const patch: Record<string, unknown> = { ...prev };
       for (const key of Object.keys(now)) if (!(key in prev)) patch[key] = undefined;
-      store.getState().updateEntity(id, patch as Partial<EntitySpec>, opts);
+      store.getState().updateEntity(id, patch as Partial<EntitySpec>, back);
     }
   }
   // 3. Reihenfolge: ab der ersten Abweichung die Objekte entfernen und in alter Reihenfolge neu anlegen.
@@ -87,7 +88,7 @@ export function restoreSnapshot(ctx: ToolContext, snap: Snapshot): void {
   if (first < snap.order.length) {
     const tail = snap.order.slice(first).map((id) => store.getState().entities[id]).filter(Boolean);
     for (const e of tail) store.getState().removeEntity(e.id, opts);
-    for (const e of tail) store.getState().addEntity(e, opts);
+    for (const e of tail) store.getState().addEntity(e, back);
   }
   // 4. Umgebung und Welt-Erweiterungen (Gruppen, Skripte, Graphen …).
   const world = store.getState().world;
