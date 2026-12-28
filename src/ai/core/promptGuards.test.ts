@@ -67,8 +67,6 @@ describe('Werkzeuge im Prompt', () => {
     site_get: 'Platzhalter (Stufe 16): entfällt, sobald der Prompt-Abschnitt das Werkzeug nennt.',
     site_set: 'Platzhalter (Stufe 16): entfällt, sobald der Prompt-Abschnitt das Werkzeug nennt.',
     check_zone: 'Platzhalter (Stufe 16): entfällt, sobald der Prompt-Abschnitt das Werkzeug nennt.',
-    place: 'Platzhalter (Stufe 16): entfällt, sobald der Prompt-Abschnitt das Werkzeug nennt.',
-    layout: 'Platzhalter (Stufe 16): entfällt, sobald der Prompt-Abschnitt das Werkzeug nennt.',
     plan_remove_node: 'Teil der Plan-Werkzeuge; der Prompt nennt plan_edit/plan_connect/plan_update_node, das Entfernen steht in der Werkzeugbeschreibung.',
   };
   it('jedes Werkzeug ist erwähnt oder steht begründet auf der Ausnahmeliste', () => {
