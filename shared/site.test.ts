@@ -35,4 +35,14 @@ describe('Bauplan', () => {
     expect(zoneAt(s, [3, 0.7, 2])?.id).toBe('r1');
     expect(zoneAt(s, [3, 3.7, 2])).toBeUndefined();
   });
+  it('dünne Decke: ein Punkt knapp unter dem oberen Boden gehört zum unteren Raum, reihenfolgeunabhängig', () => {
+    const square = [[0, 0], [4, 0], [4, 4], [0, 4]];
+    const s = normalizeSite({
+      levels: [{ id: 'EG', floorY: 0, height: 2.9 }, { id: 'OG', floorY: 3, height: 2.5 }],
+      zones: [{ id: 'oben', level: 'OG', polygon: square }, { id: 'unten', level: 'EG', polygon: square }],
+    });
+    expect(zoneAt(s, [2, 2.8, 2])?.id).toBe('unten');
+    expect(zoneAt(s, [2, 2.95, 2])?.id).toBe('oben');
+    expect(zoneAt(s, [2, 3.1, 2])?.id).toBe('oben');
+  });
 });
