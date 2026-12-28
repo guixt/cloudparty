@@ -9,6 +9,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { EntitySpec } from '../../../shared/types';
 import { entityIdOf, tagEntityNode, type GameContext, type GameModule } from '../../core/context';
 import { affectsInstancing, classifyChange } from './diff';
+import { detailOf } from './instances';
 import { TweenManager } from './tween';
 import { disposeOwnMaterial, isPooledMaterial, releaseMaterials } from './materials';
 import { buildPlaceholder, isBuildOnly, setBuildMarkersVisible } from './parts';
@@ -139,7 +140,7 @@ const entities: GameModule = {
         if (change.transform) applyTransform(node, entity);
         if (def?.update) {
           // Der Wurzelknoten bleibt; nur ein ausgetauschtes Kind-Mesh braucht neue Tags und Schatten.
-          if ((change.material || affectsInstancing(prev, entity)) && def.update(entity, node, change.material)) finalize(ctx, node, entity.id);
+          if ((change.material || affectsInstancing(prev, entity) || (change.transform && detailOf(prev) !== detailOf(entity))) && def.update(entity, node, change.material)) finalize(ctx, node, entity.id);
         } else if (change.material) updateLooks(node, entity.material);
       }),
       bus.on('mode.changed', ({ mode }) => {

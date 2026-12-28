@@ -40,15 +40,15 @@ const partName = (ref: string) => ref.replace(/^EntitySpec\./, '');
 
 const masters = new WeakMap<Scene, Map<string, Mesh>>();
 
-function primitiveInstance(scene: Scene, ref: string, make: () => Mesh, mat: PBRMaterial): InstancedMesh {
+function primitiveInstance(scene: Scene, ref: string, shape: string, make: () => Mesh, mat: PBRMaterial): InstancedMesh {
   let map = masters.get(scene);
   if (!map) masters.set(scene, (map = new Map()));
   const known = map;
   // Das Material-Objekt ist der Schlüssel: wird ein allein genutztes in place umgefärbt, bleibt der Master.
-  const key = `${ref}|${mat.uniqueId}`;
+  const key = `${shape}|${mat.uniqueId}`;
   let master = known.get(key);
   if (!master || master.isDisposed()) {
-    master = asMaster(sharedMesh(scene, ref, make), `master.${partName(ref)}`);
+    master = asMaster(sharedMesh(scene, shape, make), `master.${partName(ref)}`);
     master.material = mat;
     known.set(key, master);
   }
@@ -75,25 +75,46 @@ export function canInstance(entity: EntitySpec): boolean {
 export const FLICKER_MS = 1000;
 export const FLICKER_COUNT = 4;
 
+/** Feinheit runder Grundformen: 0 = voll, 1 = mittel, 2 = grob. */
+export type Detail = 0 | 1 | 2;
+/** Kleine Kugeln, Zylinder und Kegel (Blätter, Lämpchen, Stäbe) brauchen kein feines Netz; eine volle Kugel hat 4600 Dreiecke. */
+export function detailOf(entity: Pick<EntitySpec, 'ref' | 'transform'>): Detail {
+  const [x, y, z] = entity.transform.scale.map(Math.abs);
+  if (entity.ref === 'EntitySpec.sphere') {
+    const [, mid, max] = [x, y, z].sort((a, b) => a - b);
+    return max >= 0.6 ? 0 : mid < 0.18 ? 2 : 1;
+  }
+  if (entity.ref === 'EntitySpec.cylinder' || entity.ref === 'EntitySpec.cone') {
+    const d = Math.max(x, z);
+    return d >= 0.25 ? 0 : d < 0.06 ? 2 : 1;
+  }
+  return 0;
+}
+/** Grundform in der gewünschten Feinheit; ohne `detail` gibt es nur eine. */
+export type MakePrimitive = (detail: Detail) => Mesh;
+
 interface Part {
   mesh: AbstractMesh;
-  make: () => Mesh;
+  make: MakePrimitive;
+  detail: Detail;
   paints: number;
   paintedAt: number;
 }
 const parts = new WeakMap<TransformNode, Part>();
 
-function mount(root: TransformNode, ref: string, make: () => Mesh, mat: PBRMaterial, instanced: boolean): AbstractMesh {
+function mount(root: TransformNode, ref: string, make: MakePrimitive, detail: Detail, mat: PBRMaterial, instanced: boolean): AbstractMesh {
   const scene = root.getScene();
-  if (instanced) return place(primitiveInstance(scene, ref, make, mat), root, null);
-  const mesh = place(sharedMesh(scene, ref, make), root, mat);
+  const shape = detail === 0 ? ref : `${ref}#${detail}`;
+  if (instanced) return place(primitiveInstance(scene, ref, shape, () => make(detail), mat), root, null);
+  const mesh = place(sharedMesh(scene, shape, () => make(detail)), root, mat);
   mesh.name = partName(ref); // die geteilte Geometrie kann von einem Master stammen
   return mesh;
 }
 
 /** Baut das Teil einer Grundform unter `root`. */
-export function buildPrimitive(entity: EntitySpec, root: TransformNode, make: () => Mesh, mat: PBRMaterial): void {
-  parts.set(root, { mesh: mount(root, entity.ref, make, mat, canInstance(entity)), make, paints: 0, paintedAt: -Infinity });
+export function buildPrimitive(entity: EntitySpec, root: TransformNode, make: MakePrimitive, mat: PBRMaterial): void {
+  const detail = detailOf(entity);
+  parts.set(root, { mesh: mount(root, entity.ref, make, detail, mat, canInstance(entity)), make, detail, paints: 0, paintedAt: -Infinity });
 }
 
 /**
@@ -110,15 +131,18 @@ export function updatePrimitive(entity: EntitySpec, root: TransformNode, painted
   }
   const instanced = canInstance(entity) && part.paints < FLICKER_COUNT;
   const before = part.mesh;
+  const detail = detailOf(entity);
   const remount = (mat: PBRMaterial) => {
     const old = part.mesh;
-    if (!instanced && !old.isAnInstance) {
+    const same = detail === part.detail;
+    if (same && !instanced && !old.isAnInstance) {
       old.material = mat;
       return;
     }
-    if (instanced && old.isAnInstance && old.material === mat) return;
+    if (same && instanced && old.isAnInstance && old.material === mat) return;
     // Erst das neue Teil, dann das alte weg: so bleibt die geteilte Geometrie am Leben.
-    part.mesh = mount(root, entity.ref, part.make, mat, instanced);
+    part.mesh = mount(root, entity.ref, part.make, detail, mat, instanced);
+    part.detail = detail;
     old.dispose(false, false);
   };
   if (painted) updateMainMaterials(root, entity.material, (_mesh, mat) => remount(mat));

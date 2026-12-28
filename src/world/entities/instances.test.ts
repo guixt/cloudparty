@@ -16,7 +16,7 @@ import { HighlightProxies } from '../highlightProxy';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { BRICK_MASTER_IDLE_MS, brickMasterCount } from './brickMaster';
 import entities from './index';
-import { FLICKER_COUNT, FLICKER_MS, canInstance, primitiveMasterCount } from './instances';
+import { FLICKER_COUNT, FLICKER_MS, canInstance, detailOf, primitiveMasterCount } from './instances';
 
 let t: ReturnType<typeof setup>;
 beforeEach(() => {
@@ -180,5 +180,26 @@ describe('HighlightProxies', () => {
     p.dispose();
     expect([t.scene.meshes.length, t.scene.materials.length]).toEqual(before);
     expect(t.part('a').getTotalVertices()).toBe(24);
+  });
+});
+
+describe('Feinheit nach Größe', () => {
+  const at = (ref: string, scale: [number, number, number]) => detailOf({ ref: `EntitySpec.${ref}`, transform: { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale } });
+  it('stuft runde Formen nach sichtbarer Größe ein, Würfel nie', () => {
+    expect([at('sphere', [1, 1, 1]), at('sphere', [0.3, 0.3, 0.3]), at('sphere', [0.04, 0.04, 0.04]), at('sphere', [0.15, 0.01, 0.4]), at('sphere', [-2, 0.01, 0.01])]).toEqual([0, 1, 2, 2, 0]);
+    expect([at('cylinder', [1, 5, 1]), at('cylinder', [0.1, 5, 0.1]), at('cone', [0.02, 0.5, 0.02]), at('box', [0.01, 0.01, 0.01])]).toEqual([0, 1, 2, 0]);
+  });
+  it('tauscht das Netz beim Skalieren und lässt die Lage der Wurzel stehen', () => {
+    const at = (s: number) => ({ pos: [1, 2, 3], rot: [0, 0, 0, 1], scale: [s, s, s] }) as EntitySpec['transform'];
+    t.add('a', { ref: 'EntitySpec.sphere', transform: at(0.05) });
+    t.add('b', { ref: 'EntitySpec.sphere', transform: at(1) });
+    const tris = (id: string) => (t.part(id) as InstancedMesh).sourceMesh.getTotalIndices() / 3;
+    expect(tris('a') * 15).toBeLessThan(tris('b'));
+    const node = t.entityNodes.get('a');
+    t.set('a', { transform: at(1) });
+    expect(t.entityNodes.get('a')).toBe(node);
+    expect(tris('a')).toBe(tris('b'));
+    expect(entityIdOf(t.part('a'))).toBe('a');
+    expect(primitiveMasterCount(t.scene)).toBe(1);
   });
 });

@@ -23,7 +23,7 @@ import type { GameContext } from '../../core/context';
 import { acquireMainMaterial, createFixedMaterial, createMainMaterial, lightColor, updateMainMaterials, type MaterialBase } from './materials';
 import { buildModel } from './model';
 import { createBrickInstance } from './brickMaster';
-import { buildPrimitive, updatePrimitive } from './instances';
+import { buildPrimitive, updatePrimitive, type Detail } from './instances';
 import { BRICK_REF, STUD, STUD_DIAMETER, STUD_HEIGHT, brickSize, brickState, studSpots } from '../../../shared/bricks';
 import { markBuildOnly, place, post, sharedMesh, slab } from './parts';
 import { FREEFORM_REF } from '../../../shared/freeform';
@@ -147,9 +147,9 @@ function mainMat(ctx: GameContext, entity: EntitySpec, root: TransformNode, colo
 }
 
 /** Grundform: gleiche Teile werden, wo möglich, als Instanzen gezeichnet (siehe instances.ts). */
-function primitive(make: (ctx: GameContext) => Mesh, color: string): Pick<PrefabDef, 'build' | 'update'> {
+function primitive(make: (ctx: GameContext, detail: Detail) => Mesh, color: string): Pick<PrefabDef, 'build' | 'update'> {
   return {
-    build: (ctx, entity, root) => buildPrimitive(entity, root, () => make(ctx), mainMat(ctx, entity, root, color, { roughness: 0.55 })),
+    build: (ctx, entity, root) => buildPrimitive(entity, root, (detail) => make(ctx, detail), mainMat(ctx, entity, root, color, { roughness: 0.55 })),
     update: updatePrimitive,
   };
 }
@@ -159,6 +159,8 @@ function primitive(make: (ctx: GameContext) => Mesh, color: string): Pick<Prefab
 // ---------------------------------------------------------------------------
 
 const solid = { mode: 'static' } as const;
+/** Ecken von Zylinder und Kegel je Feinheit (siehe detailOf). */
+const ROUND_SIDES = [40, 16, 8] as const;
 
 const BUILTIN: PrefabDef[] = [
   {
@@ -179,7 +181,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#e25a5a' }, physics: solid },
-    ...primitive((c) => CreateSphere('sphere', { diameter: 1, segments: 32 }, c.scene), '#e25a5a'),
+    ...primitive((c, d) => CreateSphere('sphere', { diameter: 1, segments: [32, 12, 4][d] }, c.scene), '#e25a5a'),
   },
   {
     ref: 'EntitySpec.cylinder',
@@ -189,7 +191,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#4da3ff' }, physics: solid },
-    ...primitive((c) => CreateCylinder('cylinder', { diameter: 1, height: 1, tessellation: 40 }, c.scene), '#4da3ff'),
+    ...primitive((c, d) => CreateCylinder('cylinder', { diameter: 1, height: 1, tessellation: ROUND_SIDES[d] }, c.scene), '#4da3ff'),
   },
   {
     ref: 'EntitySpec.cone',
@@ -199,7 +201,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#8e6bd8' }, physics: solid },
-    ...primitive((c) => CreateCylinder('cone', { diameterTop: 0, diameterBottom: 1, height: 1, tessellation: 40 }, c.scene), '#8e6bd8'),
+    ...primitive((c, d) => CreateCylinder('cone', { diameterTop: 0, diameterBottom: 1, height: 1, tessellation: ROUND_SIDES[d] }, c.scene), '#8e6bd8'),
   },
   {
     ref: 'EntitySpec.plane',
