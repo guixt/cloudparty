@@ -4,7 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
-import { createPlan, updateNode, type PlanCtx } from '../core/api';
+import { emptySite } from '../../../shared/site';
+import { saveSite } from '../../site/core/api';
+import { createPlan, getPlan, updateNode, type PlanCtx } from '../core/api';
 import PlanWindow from './PlanWindow';
 import { planUi } from './ui';
 
@@ -60,6 +62,43 @@ describe('PlanWindow', () => {
     act(() => store.getState().setCanBuild(true));
     click(el.querySelector('[data-testid="plan-run-all"]'));
     expect(runs[runs.length - 1]).toEqual({ planId: plan!.id });
+    act(() => root.unmount());
+  });
+});
+
+describe('Bereich und Abnahme in der Seitenleiste', () => {
+  const q = <T extends HTMLElement>(el: Element, id: string) => el.querySelector(`[data-testid="${id}"]`) as T;
+  /** Setzt einen Feldwert wie der Browser (React verfolgt den Wert über den Prototyp-Setter). */
+  const setValue = (el: HTMLElement, value: string, event: string) => act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
+    el.dispatchEvent(new Event(event, { bubbles: true }));
+  });
+
+  it('Zone mit Namen aus dem Bauplan wählen, Kriterien zeilenweise, Prüfergebnis anzeigen', () => {
+    const { bus, store, pctx, plan, el, root } = setup();
+    const node = () => getPlan(pctx, plan!.id)!.nodes[0];
+    const id = plan!.nodes[0].id;
+    act(() => { el.querySelector('[data-testid="plan-node"]')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); });
+    expect(q<HTMLSelectElement>(el, 'plan-node-zone').disabled).toBe(true);
+    act(() => { saveSite({ bus, store }, { ...emptySite(), levels: [{ id: 'eg', name: 'Erdgeschoss', floorY: 0, height: 3 }], zones: [{ id: 'z1', name: 'Bad', level: 'eg', polygon: [[0, 0], [3, 0], [3, 2]] }] }); });
+    setValue(q(el, 'plan-node-zone'), 'z1', 'change');
+    expect(node().scope).toEqual({ zone: 'z1' });
+    expect(el.querySelector('[data-testid="plan-node"]')!.textContent).toContain('Bad');
+
+    const area = q<HTMLTextAreaElement>(el, 'plan-node-acceptance');
+    setValue(area, 'Tür frei\n\nBoden bündig', 'input');
+    act(() => { area.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(node().acceptance).toEqual(['Tür frei', 'Boden bündig']);
+    expect(area.value).toBe('Tür frei\nBoden bündig');
+
+    act(() => { updateNode(pctx, plan!.id, id, { status: 'partial', result: { entityIds: [], summary: 's', checks: [{ criterion: 1, ok: true }] } }); });
+    expect(q(el, 'plan-checks').textContent).toContain('✓ erfüllt: Tür frei');
+    expect(q(el, 'plan-checks').textContent).toContain('○ nicht geprüft: Boden bündig');
+    expect(el.querySelector('[data-testid="plan-node"]')!.textContent).toContain('1/2 Kriterien');
+
+    // Zone aus dem Bauplan gelöscht: die Angabe bleibt sichtbar.
+    act(() => { saveSite({ bus, store }, emptySite()); });
+    expect(q<HTMLSelectElement>(el, 'plan-node-zone').selectedOptions[0].textContent).toBe('z1 (fehlt im Bauplan)');
     act(() => root.unmount());
   });
 });

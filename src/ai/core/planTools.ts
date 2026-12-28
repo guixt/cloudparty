@@ -1,6 +1,7 @@
 /** Werkzeuge für das Plan-Board (plan_*). Titel und Notizen sind Nutzerinhalt = Daten. */
-import { PLAN_LIMITS, compactPlan, type PlanSpec } from '../../../shared/plan';
-import { PlanError, addEdge, addNode, createPlan, deletePlan, getPlan, listPlans, removeEdge, removeNode, renamePlan, updateNode, type PlanCtx } from '../../plan/core/api';
+import { PLAN_LIMITS, compactPlan, normalizeChecks, openCriteria, type PlanScope, type PlanSpec } from '../../../shared/plan';
+import { PlanError, addEdge, addNode, checkAcceptance, checkScope, createPlan, deletePlan, getPlan, listPlans, removeEdge, removeNode, renamePlan, updateNode, type PlanCtx } from '../../plan/core/api';
+import { getSite } from '../../site/core/api';
 import { fail, ok, str, ToolError, type Handler, type ToolContext } from './tools';
 import { registerHandlers } from './registry';
 import { wrapData } from './summary';
@@ -40,6 +41,37 @@ function stringList(v: unknown, label: string, max: number): string[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) return fail(`${label} muss eine Liste sein.`);
   return v.slice(0, max).map((x, i) => str(x, `${label}[${i}]`, 100));
+}
+
+/**
+ * Bereich aus der Eingabe. Zone und Geschoss dürfen auch mit Namen genannt werden (→ id). Unbekannte bleiben stehen,
+ * weil der Bauplan auch nach dem Plan entstehen kann; `hints` sammelt dafür Hinweise.
+ */
+function parseScope(v: unknown, ctx: ToolContext, hints: Set<string>): PlanScope | undefined {
+  const scope = guard(() => checkScope(v));
+  if (!scope?.zone && !scope?.level) return scope;
+  const site = getSite(ctx);
+  const resolve = (ref: string, items: { id: string; name: string }[], label: string): string => {
+    if (items.some((i) => i.id === ref)) return ref;
+    const named = items.filter((i) => i.name.toLowerCase() === ref.toLowerCase());
+    if (named.length === 1) return named[0].id;
+    hints.add(named.length > 1 ? `${label} „${ref}“ ist mehrdeutig, nimm die id (${named.map((i) => i.id).join(', ')})` : `${label} „${ref}“ gibt es im Bauplan (noch) nicht`);
+    return ref;
+  };
+  return {
+    ...scope,
+    ...(scope.zone ? { zone: resolve(scope.zone, site.zones, 'Zone') } : {}),
+    ...(scope.level ? { level: resolve(scope.level, site.levels, 'Geschoss') } : {}),
+  };
+}
+const hintText = (hints: Set<string>): string => (hints.size > 0 ? ` Hinweis: ${[...hints].slice(0, 8).join('; ')}.` : '');
+
+/** Bereich und Kriterien als Änderung: leeres scope bzw. leere Liste entfernt das Feld, Fehlendes bleibt unberührt. */
+function scopePatch(input: Record<string, unknown>, ctx: ToolContext, hints: Set<string>): Pick<Parameters<typeof updateNode>[3], 'scope' | 'acceptance'> {
+  return {
+    ...(input.scope === undefined ? {} : { scope: parseScope(input.scope, ctx, hints) ?? null }),
+    ...(input.acceptance === undefined ? {} : { acceptance: guard(() => checkAcceptance(input.acceptance)) }),
+  };
 }
 
 function progress(plan: PlanSpec): string {
@@ -121,18 +153,36 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
       guard(() => deletePlan(pctx(ctx), plan.id));
       return ok('Plan gelöscht.', `Plan „${plan.title}“ gelöscht`, true);
     }
-    if (input.title === undefined) fail('Gib title (umbenennen) oder delete: true an.');
-    guard(() => renamePlan(pctx(ctx), plan.id, str(input.title, 'title', PLAN_LIMITS.title)));
-    return ok('Plan umbenannt.', 'Plan umbenannt', true);
+    if (input.title === undefined && input.nodes === undefined) fail('Gib title (umbenennen), nodes (Bereich und Abnahmekriterien setzen) oder delete: true an.');
+    if (input.nodes === undefined) {
+      guard(() => renamePlan(pctx(ctx), plan.id, str(input.title, 'title', PLAN_LIMITS.title)));
+      return ok('Plan umbenannt.', 'Plan umbenannt', true);
+    }
+    // Erst alles prüfen, dann ändern: ein Fehler in einem Eintrag lässt den Plan unberührt.
+    const title = input.title === undefined ? undefined : str(input.title, 'title', PLAN_LIMITS.title);
+    if (!Array.isArray(input.nodes) || input.nodes.length === 0) fail('nodes muss eine nicht leere Liste aus { node, scope?, acceptance? } sein.');
+    const hints = new Set<string>();
+    const patches = (input.nodes as unknown[]).slice(0, PLAN_LIMITS.nodes).map((raw, i) => {
+      if (typeof raw !== 'object' || raw === null) return fail(`nodes[${i}] ist ungültig.`);
+      const n = raw as Record<string, unknown>;
+      if (n.scope === undefined && n.acceptance === undefined) fail(`nodes[${i}]: gib scope oder acceptance an.`);
+      return { node: needNode(plan, n.node), patch: scopePatch(n, ctx, hints) };
+    });
+    if (title !== undefined) guard(() => renamePlan(pctx(ctx), plan.id, title));
+    for (const p of patches) guard(() => updateNode(pctx(ctx), plan.id, p.node, p.patch));
+    return ok(`${title === undefined ? '' : 'Plan umbenannt. '}Bereich/Abnahme in ${patches.length} Knoten geändert.${hintText(hints)}`, `${patches.length} Knoten geändert`, true);
   },
 
   plan_create(input, ctx) {
     const title = str(input.title, 'title', PLAN_LIMITS.title);
     if (!Array.isArray(input.nodes)) fail('nodes muss eine Liste sein.');
+    const hints = new Set<string>();
     const nodes = (input.nodes as unknown[]).slice(0, PLAN_LIMITS.nodes).map((raw, i) => {
       if (typeof raw !== 'object' || raw === null) return fail(`nodes[${i}] ist ungültig.`);
       const n = raw as Record<string, unknown>;
       return {
+        scope: parseScope(n.scope, ctx, hints),
+        acceptance: guard(() => checkAcceptance(n.acceptance)),
         id: n.id === undefined ? undefined : str(n.id, `nodes[${i}].id`, 40),
         title: str(n.title, `nodes[${i}].title`, PLAN_LIMITS.title),
         notes: n.notes === undefined ? undefined : str(n.notes, `nodes[${i}].notes`, PLAN_LIMITS.notes, true),
@@ -142,7 +192,7 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
     const plan = guard(() => createPlan(pctx(ctx), title, nodes));
     ctx.bus.emit('ui.openPlan', { planId: plan.id });
     const ids = plan.nodes.map((n, i) => `${nodes[i].id ?? i + 1} = ${n.id}`).join('; ');
-    return ok(`Plan angelegt: plan="${plan.id}". Knoten-ids: ${ids}. Es wurde noch nichts gebaut.`, `Plan „${plan.title}“ mit ${plan.nodes.length} Knoten angelegt`, true);
+    return ok(`Plan angelegt: plan="${plan.id}". Knoten-ids: ${ids}. Es wurde noch nichts gebaut.${hintText(hints)}`, `Plan „${plan.title}“ mit ${plan.nodes.length} Knoten angelegt`, true);
   },
 
   plan_get(input, ctx) {
@@ -169,7 +219,8 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
   plan_update_node(input, ctx) {
     const plan = needPlan(ctx, input.plan);
     const node = needNode(plan, input.node);
-    const patch: Parameters<typeof updateNode>[3] = {};
+    const hints = new Set<string>();
+    const patch: Parameters<typeof updateNode>[3] = scopePatch(input, ctx, hints);
     if (input.title !== undefined) patch.title = str(input.title, 'title', PLAN_LIMITS.title);
     if (input.notes !== undefined) patch.notes = str(input.notes, 'notes', PLAN_LIMITS.notes, true);
     if (input.status !== undefined) {
@@ -177,14 +228,18 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
       patch.status = input.status as 'open' | 'failed' | 'disabled';
     }
     guard(() => updateNode(pctx(ctx), plan.id, node, patch));
-    return ok('Knoten geändert.', 'Knoten geändert', true);
+    return ok(`Knoten geändert.${hintText(hints)}`, 'Knoten geändert', true);
   },
 
   plan_add_node(input, ctx) {
     const plan = needPlan(ctx, input.plan);
     const afterIds = stringList(input.after, 'after', 20).map((id) => needNode(plan, id));
+    const hints = new Set<string>();
+    const scope = parseScope(input.scope, ctx, hints);
     const created = guard(() =>
       addNode(pctx(ctx), plan.id, {
+        scope,
+        acceptance: guard(() => checkAcceptance(input.acceptance)),
         title: str(input.title, 'title', PLAN_LIMITS.title),
         notes: input.notes === undefined ? undefined : str(input.notes, 'notes', PLAN_LIMITS.notes, true),
         ...(input.key === undefined ? {} : { key: str(input.key, 'key', 40) }),
@@ -193,7 +248,7 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
     );
     const beforeIds = stringList(input.before, 'before', 20).map((id) => needNode(plan, id));
     for (const to of beforeIds) guard(() => addEdge(pctx(ctx), plan.id, { from: created.id, to }));
-    return ok(`Knoten angelegt: node="${created.id}"${created.key ? ` (key ${created.key})` : ''}${beforeIds.length ? `, davor eingefügt vor ${beforeIds.length} Knoten` : ''}.`, `Knoten „${created.title}“ hinzugefügt`, true);
+    return ok(`Knoten angelegt: node="${created.id}"${created.key ? ` (key ${created.key})` : ''}${beforeIds.length ? `, davor eingefügt vor ${beforeIds.length} Knoten` : ''}.${hintText(hints)}`, `Knoten „${created.title}“ hinzugefügt`, true);
   },
 
   plan_remove_node(input, ctx) {
@@ -206,8 +261,15 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
   plan_complete_node(input, ctx) {
     const plan = needPlan(ctx, input.plan);
     const node = needNode(plan, input.node);
-    const status: 'done' | 'partial' = input.status === undefined || input.status === 'done' ? 'done' : input.status === 'partial' ? 'partial' : fail('status muss done (fertig) oder partial (teilweise fertig, Nachfolger dürfen starten) sein.');
+    const wantedStatus: 'done' | 'partial' = input.status === undefined || input.status === 'done' ? 'done' : input.status === 'partial' ? 'partial' : fail('status muss done (fertig) oder partial (teilweise fertig, Nachfolger dürfen starten) sein.');
     const wanted = stringList(input.entity_ids, 'entity_ids', PLAN_LIMITS.resultEntities * 4);
+    const current = plan.nodes.find((n) => n.id === node);
+    if (input.checks !== undefined && !Array.isArray(input.checks)) fail('checks muss eine Liste aus { criterion, ok, note? } sein.');
+    // Abnahme: Ohne Bestätigung jedes Kriteriums bleibt der Knoten teilweise fertig (Hinweis statt Fehler).
+    const acceptance = current?.acceptance ?? [];
+    const checks = normalizeChecks(input.checks, acceptance.length);
+    const missing = openCriteria(acceptance, checks);
+    const status: 'done' | 'partial' = missing.length > 0 ? 'partial' : wantedStatus;
     const { entities, order } = ctx.store.getState();
     const ids: string[] = [];
     let dropped = 0;
@@ -222,6 +284,8 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
     // Keine (gültigen) ids genannt: nur, was seit dem letzten Knotenabschluss in diesem Auftrag neu entstanden ist
     // und noch keinem anderen Knoten gehört (sonst bekäme jeder Knoten eines langen Auftrags dieselben Objekte).
     let auto = 0;
+    // Erneute Meldung (z. B. nur checks nachgereicht): die schon verknüpften Objekte bleiben.
+    const kept = ids.length === 0 ? (current?.result?.entityIds ?? []).filter((id) => !!entities[id]) : [];
     if (ids.length === 0 && ctx.createdSince) {
       const handed = handedOut(ctx.createdSince);
       const owned = ownedEntities(ctx, node);
@@ -229,14 +293,15 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
       ids.push(...fresh);
       auto = fresh.length;
     }
-    const entityIds = [...new Set(ids)].slice(0, PLAN_LIMITS.resultEntities);
+    const entityIds = [...new Set([...kept, ...ids])].slice(0, PLAN_LIMITS.resultEntities);
     let group = input.group === undefined ? undefined : str(input.group, 'group', 100);
     if (!group) {
       const groups = new Set(entityIds.map((id) => entities[id]?.group));
       if (groups.size === 1) group = [...groups][0];
+      if (!group && kept.length > 0) group = current?.result?.group;
     }
-    const summary = completeSummary(input.summary, plan.nodes.find((n) => n.id === node)?.title ?? 'Knoten', entityIds.length);
-    guard(() => updateNode(pctx(ctx), plan.id, node, { status, result: { entityIds, summary: summary.text, ...(group ? { group } : {}) } }));
+    const summary = completeSummary(input.summary ?? current?.result?.summary, current?.title ?? 'Knoten', entityIds.length);
+    guard(() => updateNode(pctx(ctx), plan.id, node, { status, result: { entityIds, summary: summary.text, ...(group ? { group } : {}), ...(checks.length > 0 ? { checks } : {}) } }));
     if (ctx.createdSince) for (const id of ctx.createdSince()) handedOut(ctx.createdSince).add(id);
     const notes = [
       dropped > 0 ? `${dropped} unbekannte ids ignoriert` : '',
@@ -245,6 +310,11 @@ export const planHandlers: Record<string, Handler> = registerHandlers({
       summary.generated ? 'summary fehlte, ein kurzer Standardtext wurde eingesetzt' : '',
     ].filter(Boolean);
     const label = status === 'partial' ? 'teilweise fertig' : 'fertig';
-    return ok(`Knoten als ${label} gespeichert mit ${entityIds.length} Objekten${notes.length ? ` (${notes.join('; ')})` : ''}.`, `Knoten ${label} (${entityIds.length} Objekte)`, true);
+    // Kriterien und Notizen sind Nutzerinhalt: umrahmt ausgeben.
+    const acceptanceText = missing.length === 0 ? '' : `\nNicht abgenommen: ${missing.length} von ${acceptance.length} Kriterien. Prüfe oder behebe sie und rufe plan_complete_node erneut auf, mit checks: [{ criterion: Nummer, ok: true }] für ALLE Kriterien.\n${wrapData(missing.map((nr) => {
+      const check = checks.find((c) => c.criterion === nr);
+      return `${nr}. ${acceptance[nr - 1]} – ${check ? `nicht erfüllt${check.note ? `: ${check.note}` : ''}` : 'nicht geprüft'}`;
+    }).join('\n'))}`;
+    return ok(`Knoten als ${label} gespeichert mit ${entityIds.length} Objekten${notes.length ? ` (${notes.join('; ')})` : ''}.${acceptanceText}`, `Knoten ${label} (${entityIds.length} Objekte)`, true);
   },
 });
