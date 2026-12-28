@@ -150,6 +150,23 @@ export const CATALOG: CatalogItem[] = [
         [[0, 2.8, 2], [2, 4, 2], [4, 2.8, 2]],
         [[0, 2, 4], [2, 3, 4], [4, 2, 4]],
       ] } } },
+  { key: 'freeform-slab', ref: 'EntitySpec.freeform', label: 'Freiform: Platte (Extrusion)', category: 'Freiform', anchor: 'ground', scale: [1, 1, 1],
+    defaults: { name: 'Platte', material: { preset: 'holz' }, physics: solid,
+      // Negativer Bogen = nach außen gewölbt (Umriss läuft mit der Fläche zur Linken).
+      state: { kind: 'extrude', outline: [{ p: [-0.8, -0.4] }, { p: [0.8, -0.4], bulge: -0.2 }, { p: [0.8, 0.4] }, { p: [-0.8, 0.4], bulge: -0.2 }], height: 0.06, bevel: 0.015 } } },
+  { key: 'freeform-cushion', ref: 'EntitySpec.freeform', label: 'Freiform: Polster (runder Quader)', category: 'Freiform', anchor: 'ground', scale: [1, 1, 1],
+    defaults: { name: 'Polster', material: { color: '#7f9a86' }, physics: solid,
+      state: { kind: 'rbox', size: [1.6, 0.45, 0.8], radius: 0.12 } } },
+  { key: 'freeform-tube', ref: 'EntitySpec.freeform', label: 'Freiform: Bügel (Rohr)', category: 'Freiform', anchor: 'ground', scale: [1, 1, 1],
+    defaults: { name: 'Bügel', material: { color: '#c3c8cf', preset: 'metall' }, physics: solid,
+      state: { kind: 'tube', path: [[-0.6, 0, 0], [-0.6, 0.8, 0], [-0.4, 1, 0], [0.4, 1, 0], [0.6, 0.8, 0], [0.6, 0, 0]], radius: 0.03, smooth: true } } },
+  { key: 'freeform-vase', ref: 'EntitySpec.freeform', label: 'Freiform: Vase (Übergang)', category: 'Freiform', anchor: 'ground', scale: [1, 1, 1],
+    defaults: { name: 'Vase', material: { color: '#c9a78f', preset: 'lack' }, physics: solid,
+      state: { kind: 'loft', smooth: true, sections: [
+        { at: [0, 0, 0], shape: 'rect', size: [0.3, 0.3], corner: 0.04 },
+        { at: [0, 0.4, 0], shape: 'circle', size: [0.45, 0.45] },
+        { at: [0, 0.8, 0], shape: 'circle', size: [0.2, 0.2] },
+      ] } } },
 ];
 
 export function getCatalogItem(key: string): CatalogItem | undefined {

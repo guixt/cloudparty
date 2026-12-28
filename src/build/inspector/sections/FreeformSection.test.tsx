@@ -49,7 +49,13 @@ function setup(initial: EntitySpec) {
     });
   };
   const click = (id: string) => act(() => (q(id) as HTMLButtonElement).click());
-  return { el, root, log, q, type, click };
+  const choose = (id: string, value: string) =>
+    act(() => {
+      const select = q(id) as HTMLSelectElement;
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  return { el, root, log, q, type, click, choose };
 }
 
 describe('FreeformSection', () => {
@@ -130,6 +136,97 @@ describe('FreeformSection', () => {
     expect(st.kind).toBe('lathe');
     expect(st.profile.length).toBe(4);
     expect(st.cuts).toBeUndefined();
+    act(() => root.unmount());
+  });
+
+  const withState = (state: Record<string, unknown>) => {
+    const h = setup({ id: 'n', ref: FREEFORM_REF, transform: T, state });
+    return { ...h, last: () => h.log.at(-1)!.state as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+
+  it('Extrusion: Umriss, Löcher und Maße; jede Änderung ist ein Schritt', () => {
+    const { root, log, last, type, click, q } = withState({ kind: 'extrude', outline: [{ p: [0, 0] }, { p: [4, 0] }, { p: [4, 2] }, { p: [0, 2] }], height: 0.2 });
+    expect(q('freeform-kind')!.textContent).toContain('Extrusion');
+    type('freeform-outline-1-x', '5');
+    expect(last().outline[1].p).toEqual([5, 0]);
+    type('freeform-outline-1-bulge', '-0,5');
+    expect(last().outline[1].bulge).toBe(-0.5);
+    click('freeform-outline-add');
+    expect(last().outline[4].p).toEqual([0, 1]);
+    click('freeform-hole-add');
+    expect(last().holes).toHaveLength(1);
+    click('freeform-hole-0-add');
+    expect(last().holes[0]).toHaveLength(5);
+    type('freeform-bevel', '0.02');
+    expect(last().bevel).toBeCloseTo(0.02);
+    expect(log).toHaveLength(6);
+    click('freeform-hole-0-del');
+    expect(last().holes ?? []).toHaveLength(0);
+    act(() => root.unmount());
+  });
+
+  it('Runder Quader: Größe und Radius', () => {
+    const { root, last, type } = withState({ kind: 'rbox', size: [1, 1, 1], radius: 0.1 });
+    type('freeform-size-y', '0.5');
+    expect(last().size).toEqual([1, 0.5, 1]);
+    type('freeform-radius', '0.2');
+    expect(last().radius).toBeCloseTo(0.2);
+    act(() => root.unmount());
+  });
+
+  it('Rohr: Punkte, Radien und Schalter', () => {
+    const { root, last, type, click, q } = withState({ kind: 'tube', path: [[0, 0, 0], [0, 1, 0]], radius: 0.05 });
+    expect((q('freeform-tube-0-del') as HTMLButtonElement).disabled).toBe(true);
+    click('freeform-tube-add');
+    expect(last().path[2]).toEqual([0, 2, 0]);
+    type('freeform-tube-2-x', '1');
+    expect(last().path[2]).toEqual([1, 2, 0]);
+    type('freeform-radius-end', '0.02');
+    expect(last().radiusEnd).toBeCloseTo(0.02);
+    click('freeform-smooth');
+    expect(last().smooth).toBe(true);
+    click('freeform-closed');
+    expect(last().closed).toBe(true);
+    click('freeform-closed');
+    expect(last().closed ?? false).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it('Übergang: Querschnitte, Formwechsel und Deckel', () => {
+    const { root, last, type, click, choose, q } = withState({
+      kind: 'loft',
+      sections: [{ at: [0, 0, 0], shape: 'rect', size: [1, 1], corner: 0.1 }, { at: [0, 1, 0], shape: 'circle', size: [0.5, 0.5] }],
+    });
+    expect(q('freeform-section-0-corner')).toBeTruthy();
+    expect(q('freeform-section-1-corner')).toBeNull();
+    type('freeform-section-1-size-x', '0.8');
+    expect(last().sections[1].size).toEqual([0.8, 0.5]);
+    click('freeform-section-add');
+    expect(last().sections[2].at).toEqual([0, 2, 0]);
+    type('freeform-section-2-at-y', '3');
+    expect(last().sections[2].at).toEqual([0, 3, 0]);
+    choose('freeform-section-0-shape', 'points');
+    expect(last().sections[0].points).toHaveLength(4);
+    click('freeform-section-0-point-add');
+    expect(last().sections[0].points).toHaveLength(5);
+    click('freeform-caps');
+    expect(last().caps).toBe(false);
+    click('freeform-section-2-del');
+    expect(last().sections).toHaveLength(2);
+    act(() => root.unmount());
+  });
+
+  it.each(['extrude', 'rbox', 'tube', 'loft'])('Zurücksetzen für %s', (kind) => {
+    const start: Record<string, Record<string, unknown>> = {
+      extrude: { outline: [{ p: [0, 0] }, { p: [1, 0] }, { p: [1, 1] }], height: 3 },
+      rbox: { size: [9, 9, 9], radius: 1 },
+      tube: { path: [[0, 0, 0], [0, 9, 0]], radius: 1 },
+      loft: { sections: [{ at: [0, 0, 0], shape: 'circle', size: [1, 1] }, { at: [0, 9, 0], shape: 'circle', size: [1, 1] }] },
+    };
+    const { root, last, click } = withState({ kind, ...start[kind] });
+    click('freeform-reset');
+    expect(last().kind).toBe(kind);
+    expect(last()).not.toMatchObject(start[kind]);
     act(() => root.unmount());
   });
 });
