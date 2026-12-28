@@ -20,11 +20,11 @@ import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { IDENTITY_TRANSFORM, newEntityId, type EntitySpec, type MaterialSpec, type Vec3 } from '../../../shared/types';
 import type { GameContext } from '../../core/context';
-import { createFixedMaterial, createMainMaterial, lightColor, updateMainMaterials } from './materials';
+import { acquireMainMaterial, createFixedMaterial, createMainMaterial, lightColor, updateMainMaterials, type MaterialBase } from './materials';
 import { buildModel } from './model';
 import { getBrickMaster } from './brickMaster';
 import { BRICK_REF, STUD, STUD_DIAMETER, STUD_HEIGHT, brickSize, brickState, studSpots } from '../../../shared/bricks';
-import { markBuildOnly, place, post, slab } from './parts';
+import { markBuildOnly, place, post, sharedMesh, slab } from './parts';
 import { FREEFORM_REF } from '../../../shared/freeform';
 import { buildFreeform } from './freeformMesh';
 
@@ -138,14 +138,15 @@ function num(v: unknown, fallback: number): number {
 const WOOD_DARK = '#5a3d28';
 const IRON = '#2f3440';
 
-function mainMat(ctx: GameContext, entity: EntitySpec, color: string, extra: Partial<Parameters<typeof createMainMaterial>[3]> = {}) {
-  return createMainMaterial(ctx.scene, 'main', entity.material, { color, ...extra });
+/** Hauptmaterial aus dem Pool: gleich aussehende Entities teilen es sich. */
+function mainMat(ctx: GameContext, entity: EntitySpec, root: TransformNode, color: string, extra: Partial<MaterialBase> = {}) {
+  return acquireMainMaterial(ctx.scene, root, 'main', entity.material, { color, ...extra });
 }
 
 function primitive(make: (ctx: GameContext) => Mesh, color: string): PrefabDef['build'] {
   return (ctx, entity, root) => {
-    const mesh = make(ctx);
-    place(mesh, root, mainMat(ctx, entity, color, { roughness: 0.55 }));
+    const mesh = sharedMesh(ctx.scene, entity.ref, () => make(ctx));
+    place(mesh, root, mainMat(ctx, entity, root, color, { roughness: 0.55 }));
   };
 }
 
@@ -225,10 +226,10 @@ const BUILTIN: PrefabDef[] = [
     stateKeys: [],
     defaults: { material: { color: '#4da3ff' }, physics: { mode: 'none' } },
     build(ctx, entity, root) {
-      const mat = createMainMaterial(ctx.scene, 'spawn', entity.material, { color: '#4da3ff', glow: 0.9, alpha: 0.85, roughness: 0.4 });
+      const mat = acquireMainMaterial(ctx.scene, root, 'spawn', entity.material, { color: '#4da3ff', glow: 0.9, alpha: 0.85, roughness: 0.4 });
       const ring = place(CreateTorus('spawnRing', { diameter: 1.4, thickness: 0.09, tessellation: 48 }, ctx.scene), root, mat, 0, 0.05, 0);
       const disc = place(CreateCylinder('spawnDisc', { diameter: 1.3, height: 0.02, tessellation: 40 }, ctx.scene), root, mat, 0, 0.02, 0);
-      const arrowMat = createMainMaterial(ctx.scene, 'spawnArrow', entity.material, { color: '#4da3ff', glow: 1, alpha: 0.9 });
+      const arrowMat = acquireMainMaterial(ctx.scene, root, 'spawnArrow', entity.material, { color: '#4da3ff', glow: 1, alpha: 0.9 });
       const arrow = place(CreateCylinder('spawnArrow', { diameterTop: 0, diameterBottom: 0.3, height: 0.4, tessellation: 3 }, ctx.scene), root, arrowMat, 0, 0.1, -0.2);
       arrow.rotation.x = Math.PI / 2;
       arrow.scaling.y = 1;
@@ -248,7 +249,7 @@ const BUILTIN: PrefabDef[] = [
       const { scene } = ctx;
       const seats = Math.max(1, Math.round(num(entity.state?.seats, 3)));
       const length = seats * 0.62 + 0.3;
-      const wood = mainMat(ctx, entity, '#c98a4b', { roughness: 0.8 });
+      const wood = mainMat(ctx, entity, root, '#c98a4b', { roughness: 0.8 });
       const iron = createFixedMaterial(scene, 'iron', IRON, { metallic: 0.6, roughness: 0.45 });
       slab(scene, root, wood, length, 0.07, 0.5, 0, 0.44, 0);
       const back = slab(scene, root, wood, length, 0.36, 0.06, 0, 0.62, 0.23);
@@ -269,7 +270,7 @@ const BUILTIN: PrefabDef[] = [
     defaults: { material: { color: '#d9a05b' }, state: { seats: 1 }, physics: solid },
     build(ctx, entity, root) {
       const { scene } = ctx;
-      const wood = mainMat(ctx, entity, '#d9a05b', { roughness: 0.8 });
+      const wood = mainMat(ctx, entity, root, '#d9a05b', { roughness: 0.8 });
       const legs = createFixedMaterial(scene, 'legs', WOOD_DARK, { roughness: 0.8 });
       slab(scene, root, wood, 0.5, 0.06, 0.5, 0, 0.44, 0);
       const back = slab(scene, root, wood, 0.5, 0.5, 0.05, 0, 0.5, 0.22);
@@ -288,7 +289,7 @@ const BUILTIN: PrefabDef[] = [
     defaults: { material: { color: '#b9783f' }, physics: solid },
     build(ctx, entity, root) {
       const { scene } = ctx;
-      const wood = mainMat(ctx, entity, '#b9783f', { roughness: 0.75 });
+      const wood = mainMat(ctx, entity, root, '#b9783f', { roughness: 0.75 });
       const legs = createFixedMaterial(scene, 'legs', WOOD_DARK, { roughness: 0.8 });
       slab(scene, root, wood, 1.6, 0.07, 0.9, 0, 0.72, 0);
       for (const sx of [-1, 1])
@@ -310,7 +311,7 @@ const BUILTIN: PrefabDef[] = [
       post(scene, root, iron, 0.4, 0.46, 0.12, 0, 0, 0, 20);
       post(scene, root, iron, 0.07, 0.1, 1.95, 0, 0.1, 0, 12);
       post(scene, root, iron, 0.46, 0.34, 0.08, 0, 2.05, 0, 4);
-      const glass = createMainMaterial(scene, 'glass', entity.material, { color: '#ffd27a', glow: on ? 0.95 : 0, alpha: on ? 0.95 : 0.7, roughness: 0.2 });
+      const glass = acquireMainMaterial(scene, root, 'glass', entity.material, { color: '#ffd27a', glow: on ? 0.95 : 0, alpha: on ? 0.95 : 0.7, roughness: 0.2 });
       post(scene, root, glass, 0.34, 0.3, 0.42, 0, 2.13, 0, 4).rotation.y = Math.PI / 4;
       post(scene, root, iron, 0.0, 0.5, 0.2, 0, 2.55, 0, 4).rotation.y = Math.PI / 4;
       const light = new PointLight('lanternLight', new Vector3(0, 2.2, 0), scene);
@@ -337,7 +338,7 @@ const BUILTIN: PrefabDef[] = [
       const marker = place(
         CreateSphere('lightMarker', { diameter: 0.3, segments: 12 }, scene),
         root,
-        createMainMaterial(scene, 'lightMarker', entity.material, { color: '#fff1c4', glow: 1, alpha: 0.9 }),
+        acquireMainMaterial(scene, root, 'lightMarker', entity.material, { color: '#fff1c4', glow: 1, alpha: 0.9 }),
       );
       const ring = place(CreateTorus('lightRing', { diameter: 0.5, thickness: 0.025, tessellation: 24 }, scene), root, marker.material);
       markBuildOnly(ctx, marker);
@@ -356,9 +357,9 @@ const BUILTIN: PrefabDef[] = [
       const { scene } = ctx;
       const variant = ((Math.round(num(entity.state?.variant, 0)) % 3) + 3) % 3;
       const bark = createFixedMaterial(scene, 'bark', '#7a5230', { roughness: 0.9 });
-      const leaves = mainMat(ctx, entity, '#4fa83a', { roughness: 0.85 });
+      const leaves = mainMat(ctx, entity, root, '#4fa83a', { roughness: 0.85 });
       const ball = (d: number, x: number, y: number, z: number, sy = 1) => {
-        const m = place(CreateSphere('leaves', { diameter: d, segments: 14 }, scene), root, leaves, x, y, z);
+        const m = place(sharedMesh(scene, `leaves|${d}`, () => CreateSphere('leaves', { diameter: d, segments: 14 }, scene)), root, leaves, x, y, z);
         m.scaling.y = sy;
         return m;
       };
@@ -419,7 +420,7 @@ const BUILTIN: PrefabDef[] = [
         mesh.setVerticesData(VertexBuffer.NormalKind, normals, true);
         mesh.refreshBoundingInfo();
       }
-      place(mesh, root, mainMat(ctx, entity, '#8d8f93', { roughness: 0.95 }));
+      place(mesh, root, mainMat(ctx, entity, root, '#8d8f93', { roughness: 0.95 }));
     },
   },
   {
@@ -435,7 +436,7 @@ const BUILTIN: PrefabDef[] = [
       const st = brickState(entity.state);
       if (st.kind === 'rad') {
         // Rad: eigenes Material für Reifen und Nabe (selten, daher ohne gemeinsame Geometrie).
-        const mat = mainMat(ctx, entity, '#d93a2f', { roughness: 0.35 });
+        const mat = mainMat(ctx, entity, root, '#d93a2f', { roughness: 0.35 });
         const [bw, , bd] = brickSize(st);
         const tire = post(ctx.scene, root, createFixedMaterial(ctx.scene, 'tire', '#1e2024', { roughness: 0.9 }), bd, bd, bw, 0, 0, 0, 32);
         tire.rotation.z = Math.PI / 2;
@@ -447,7 +448,9 @@ const BUILTIN: PrefabDef[] = [
       }
       // Alle Steine gleicher Gestalt und gleichen Aussehens teilen sich eine Geometrie (Körper + Noppen in EINEM Mesh)
       // und ein Material: Hardware-Instanzen statt hunderter einzelner Meshes.
-      const master = getBrickMaster(ctx.scene, st, JSON.stringify(entity.material ?? null), () => mainMat(ctx, entity, '#d93a2f', { roughness: 0.35 }));
+      const master = getBrickMaster(ctx.scene, st, JSON.stringify(entity.material ?? null), () =>
+        createMainMaterial(ctx.scene, 'main', entity.material, { color: '#d93a2f', roughness: 0.35 }),
+      );
       const instance = master.createInstance('brick');
       instance.parent = root;
     },
@@ -464,7 +467,7 @@ const BUILTIN: PrefabDef[] = [
       const { scene } = ctx;
       const wood = createFixedMaterial(scene, 'postWood', WOOD_DARK, { roughness: 0.85 });
       const boardColor = entity.material?.color ?? '#f0e2b0';
-      const board = mainMat(ctx, entity, '#f0e2b0', { roughness: 0.8 });
+      const board = mainMat(ctx, entity, root, '#f0e2b0', { roughness: 0.8 });
       // Pfosten reicht nur bis zur Unterkante des Schildes (y = 1.0) und steht mittig: er ragt weder vorn noch hinten ins Schild.
       slab(scene, root, wood, 0.12, 1.0, 0.08, 0, 0, 0);
       slab(scene, root, board, 1.5, 0.85, 0.08, 0, 1.0, 0);

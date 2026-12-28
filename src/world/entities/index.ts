@@ -10,6 +10,7 @@ import type { EntitySpec } from '../../../shared/types';
 import { entityIdOf, tagEntityNode, type GameContext, type GameModule } from '../../core/context';
 import { classifyChange } from './diff';
 import { TweenManager } from './tween';
+import { disposeOwnMaterial, isPooledMaterial, releaseMaterials } from './materials';
 import { buildPlaceholder, isBuildOnly, setBuildMarkersVisible } from './parts';
 import { getPrefab, onPrefabRegistered, updateLooks } from './prefabs';
 
@@ -43,18 +44,21 @@ function isInteractive(entity: EntitySpec | undefined): boolean {
 }
 
 /**
- * Räumt einen Entity-Knoten auf. Instanzen (Klemmbausteine) teilen sich Material und Geometrie mit ihrem Master:
- * deren Material darf NICHT mit entsorgt werden, sonst verliert der Master sein Material (und alle anderen Steine auch).
+ * Entsorgt die Darstellung eines Entity-Knotens; mit `keepRoot` bleibt der leere Wurzelknoten stehen.
+ * Geteilte Materialien aus dem Pool werden nur freigegeben, eigene entsorgt.
+ * Instanzen (Klemmbausteine) teilen sich Material und Geometrie mit ihrem Master: deren Material darf NICHT mit entsorgt werden, sonst verliert der Master sein Material (und alle anderen Steine auch).
  */
-export function disposeNode(node: TransformNode): void {
+export function disposeNode(node: TransformNode, keepRoot = false): void {
   const own = new Set<Material>();
   for (const mesh of node.getChildMeshes(false)) {
     const instanced = (mesh as { sourceMesh?: unknown }).sourceMesh !== undefined;
-    if (!instanced && mesh.material) own.add(mesh.material);
+    if (!instanced && mesh.material && !isPooledMaterial(mesh.material)) own.add(mesh.material);
   }
-  node.dispose(false, false);
+  if (keepRoot) for (const child of node.getChildren()) child.dispose(false, false);
+  else node.dispose(false, false);
   const scene = node.getScene();
-  for (const m of own) if (scene.materials.includes(m)) m.dispose(false, true);
+  for (const m of own) if (scene.materials.includes(m)) disposeOwnMaterial(m);
+  releaseMaterials(node);
 }
 
 const entities: GameModule = {
@@ -77,7 +81,7 @@ const entities: GameModule = {
         else buildPlaceholder(scene, root);
       } catch (error) {
         console.warn(`[entities] Prefab "${entity.ref}" konnte nicht gebaut werden`, error);
-        for (const child of root.getChildren()) child.dispose(false, true);
+        disposeNode(root, true);
         buildPlaceholder(scene, root, '#d9534f', '!');
         pending = undefined;
       }

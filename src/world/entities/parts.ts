@@ -6,7 +6,8 @@ import type { Material } from '@babylonjs/core/Materials/material';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Geometry } from '@babylonjs/core/Meshes/geometry';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import type { GameContext } from '../../core/context';
@@ -19,14 +20,37 @@ export function place<T extends AbstractMesh>(mesh: T, parent: TransformNode, ma
   return mesh;
 }
 
+const geometries = new WeakMap<Scene, Map<string, Geometry>>();
+
+/**
+ * Mesh mit geteilter Geometrie: `make` läuft nur, wenn es zu `key` gerade keine Geometrie gibt. Jedes Ergebnis ist ein
+ * eigenständiges Mesh; die Geometrie verschwindet mit dem letzten. Die Vertex-Daten danach nicht verändern.
+ */
+export function sharedMesh(scene: Scene, key: string, make: () => Mesh): Mesh {
+  let cache = geometries.get(scene);
+  if (!cache) geometries.set(scene, (cache = new Map()));
+  const known = cache.get(key);
+  if (known && !known.isDisposed()) {
+    const mesh = new Mesh(known.meshes[0]?.name ?? key, scene);
+    known.applyToMesh(mesh);
+    return mesh;
+  }
+  const first = make();
+  if (first.geometry) cache.set(key, first.geometry);
+  return first;
+}
+
 /** Quader mit Unterkante bei y (nicht Mitte). */
 export function slab(scene: Scene, parent: TransformNode, material: Material, w: number, h: number, d: number, x: number, yBottom: number, z: number): Mesh {
-  return place(CreateBox('box', { width: w, height: h, depth: d }, scene), parent, material, x, yBottom + h / 2, z);
+  return place(sharedMesh(scene, `slab|${w}|${h}|${d}`, () => CreateBox('box', { width: w, height: h, depth: d }, scene)), parent, material, x, yBottom + h / 2, z);
 }
 
 /** Zylinder mit Unterkante bei y. */
 export function post(scene: Scene, parent: TransformNode, material: Material, dTop: number, dBottom: number, h: number, x: number, yBottom: number, z: number, tessellation = 16): Mesh {
-  return place(CreateCylinder('cyl', { diameterTop: dTop, diameterBottom: dBottom, height: h, tessellation }, scene), parent, material, x, yBottom + h / 2, z);
+  return place(
+    sharedMesh(scene, `post|${dTop}|${dBottom}|${h}|${tessellation}`, () => CreateCylinder('cyl', { diameterTop: dTop, diameterBottom: dBottom, height: h, tessellation }, scene)),
+    parent, material, x, yBottom + h / 2, z,
+  );
 }
 
 /** Markiert ein Mesh als nur im Build-Modus sichtbar (Marker). */
