@@ -172,3 +172,33 @@ describe('History', () => {
     expect(store.getState().entities.b.transform.pos).toEqual([5, 0.5, 5]);
   });
 });
+
+describe('Urheber-Stempel und Undo', () => {
+  it('der Stempel allein ist kein Undo-Schritt, Undo und Redo stellen den Urheber mit her', () => {
+    const { store, history, bus } = setup();
+    const by = (id: string) => store.getState().entities[id]?.meta?.by;
+    store.getState().addEntity(box('a'));
+    expect([by('a'), history.undoCount]).toEqual(['nutzer', 1]);
+    // KI-Werkzeug: ändern, danach stempeln, beides in einer Gruppe
+    bus.emit('history.group.begin', {});
+    store.getState().updateEntity('a', { name: 'KI' });
+    store.getState().addEntity(box('b'));
+    for (const id of ['a', 'b']) store.getState().updateEntity(id, { meta: { by: 'ki-app', at: 5 } });
+    bus.emit('history.group.end', {});
+    expect(history.undoCount).toBe(2);
+    history.undo();
+    expect([by('a'), store.getState().entities.b]).toEqual(['nutzer', undefined]);
+    history.redo();
+    expect([by('a'), by('b')]).toEqual(['ki-app', 'ki-app']);
+    store.getState().updateEntity('a', { meta: { by: 'x' } });
+    expect(history.undoCount).toBe(2);
+  });
+
+  it('Undo entfernt den Stempel, wenn es vorher keinen gab', () => {
+    const { store, history } = setup();
+    store.getState().loadWorld({ ...store.getState().toWorldSpec(), entities: [box('a')] });
+    store.getState().updateEntity('a', { name: 'X' });
+    history.undo();
+    expect(store.getState().entities.a).toEqual(box('a'));
+  });
+});

@@ -4,7 +4,7 @@
  */
 import { AI_LIMITS, getToolDefinition } from '../../../shared/aiTools';
 import type { EventBus } from '../../core/events';
-import type { WorldStore } from '../../core/store';
+import type { WorldState, WorldStore } from '../../core/store';
 import {
   LOOK_IDS,
   WEATHER_KINDS,
@@ -102,11 +102,11 @@ export interface ToolOutcome {
   image?: string;
 }
 
-/** Ist das App-Fenster im Hintergrund oder verdeckt? Dann pausiert der Browser Bildaufnahmen und drosselt Zeitgeber. */
+/** Ist das App-Fenster im Hintergrund oder verdeckt? Dann hält der Browser die Bildschleife an und drosselt Zeitgeber. */
 export function appHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
-export const HIDDEN_TEXT = 'Das App-Fenster ist gerade im Hintergrund oder verdeckt; der Browser pausiert dann Bildaufnahmen und drosselt Zeitgeber, deshalb ist dieses Werkzeug jetzt nicht möglich. Arbeite ohne es weiter und bitte den Nutzer, das App-Fenster sichtbar zu lassen.';
+export const HIDDEN_TEXT = 'Das App-Fenster ist gerade im Hintergrund oder verdeckt; der Browser hält dann die Spielschleife an und drosselt Zeitgeber, deshalb ist dieses Werkzeug jetzt nicht möglich. Arbeite ohne es weiter und bitte den Nutzer, das App-Fenster sichtbar zu lassen.';
 
 const FORBIDDEN_SCRIPT = [/\bfetch\b/, /\bXMLHttpRequest\b/, /\bWebSocket\b/, /\bimport\s*\(/, /\beval\b/, /\bFunction\s*\(/, /\bimportScripts\b/];
 
@@ -411,14 +411,18 @@ export const APP_AUTHOR = 'ki-app';
 /**
  * Stempelt `meta` (Urheber und Zeit) an alle Objekte, die das Werkzeug neu angelegt oder verändert hat
  * (erkannt an einem neuen Objekt im Store). Läuft innerhalb derselben Undo-Gruppe wie das Werkzeug.
+ * `failed`: Das Werkzeug ist (vielleicht nach einem Teil der Arbeit) gescheitert. Was schon auf den alten Stand
+ * zurückgebaut ist, behält dann seinen alten Urheber.
  */
-export function stampAuthor(ctx: ToolContext, before: Record<string, EntitySpec>, now = Date.now()): number {
+export function stampAuthor(ctx: ToolContext, before: Record<string, EntitySpec>, now = Date.now(), failed = false): number {
   const by = (ctx.author ?? APP_AUTHOR).slice(0, ENTITY_META_MAX_LENGTH);
   const state = ctx.store.getState();
+  if (state.entities === before) return 0;
   let n = 0;
   for (const id of state.order) {
     const e = state.entities[id];
     if (!e || before[id] === e) continue;
+    if (failed && before[id] && e.meta === before[id].meta) continue;
     state.updateEntity(id, { meta: { ...e.meta, by, at: now } }, opts);
     n += 1;
   }
@@ -432,6 +436,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     const msg = `Unbekanntes Werkzeug "${name.slice(0, 40)}".`;
     return { ok: false, content: msg, summary: msg, mutated: false };
   }
+  let before: WorldState | null = null;
   try {
     if (isObj(rawInput) && rawInput.__invalidJson) fail('Die Argumente waren kein gültiges JSON.');
     let input = rawInput === undefined || rawInput === null ? {} : obj(rawInput, 'Argumente');
@@ -448,12 +453,13 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     if (def.mutates && !ctx.store.getState().canBuild) {
       return { ok: false, content: 'Der Nutzer hat auf dieser Insel kein Baurecht. Es kann nichts verändert werden; erkläre das dem Nutzer.', summary: 'Kein Baurecht', mutated: false };
     }
-    const before = def.mutates ? ctx.store.getState() : null;
+    before = def.mutates ? ctx.store.getState() : null;
+    const start = before?.entities ?? {};
     const beforeOrder = before ? new Set(before.order) : null;
-    const beforeTransforms = before ? new Map(before.order.map((id) => [id, before.entities[id]?.transform])) : null;
-    const beforeStates = before ? new Map(before.order.map((id) => [id, before.entities[id]?.state])) : null;
+    const beforeTransforms = before ? new Map(before.order.map((id) => [id, start[id]?.transform])) : null;
+    const beforeStates = before ? new Map(before.order.map((id) => [id, start[id]?.state])) : null;
     const outcome = await handler(input, ctx, counters);
-    if (outcome.ok && outcome.mutated && before) stampAuthor(ctx, before.entities);
+    if (before && (outcome.mutated || !outcome.ok)) stampAuthor(ctx, before.entities, undefined, !outcome.ok);
     if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || name === 'layout' || quiet) return outcome; // layout prüft selbst (Möbelabstände sind keine Spalten)
     // Nach dem Bauen: neue, verschobene oder umgeformte Objekte auf Überschneidungen, Spalten und Lage unter dem Boden prüfen.
     const after = ctx.store.getState();
@@ -475,6 +481,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     if (notes.length === 0) return outcome;
     return { ...outcome, content: `${outcome.content}\n${notes.join('\n')}`, summary: result.total > 0 ? `${outcome.summary} (⚠ ${result.total} Überschneidung${result.total === 1 ? '' : 'en'})` : outcome.summary };
   } catch (error) {
+    if (before) stampAuthor(ctx, before.entities, undefined, true);
     const message = error instanceof ToolError ? error.message : `Interner Fehler: ${(error as Error)?.message ?? 'unbekannt'}`;
     return { ok: false, content: message, summary: `${name} fehlgeschlagen: ${message}`.slice(0, 200), mutated: false };
   }

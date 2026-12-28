@@ -1,5 +1,9 @@
 /** glTF/GLB-Modelle: Platzhalter, Laden, Normalisieren. */
-import '@babylonjs/loaders/glTF';
+// Diese Registrierungen brachte früher der fest eingebundene glTF-Lader nebenbei mit. Die übrige App braucht sie auch
+// ohne Modelle: Dateien und Bilder per URL laden, Ersatztextur, Umgebungslicht aus Würfeltexturen (sphericalPolynomial).
+import '@babylonjs/core/Misc/fileTools';
+import '@babylonjs/core/Misc/tools';
+import '@babylonjs/core/Materials/Textures/baseTexture.polynomial';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -56,6 +60,9 @@ export async function buildModel(ctx: GameContext, entity: EntitySpec, root: Tra
   const placeholder = buildPlaceholder(scene, root, '#4da3ff', '…');
   placeholder.visibility = 0.7;
   try {
+    // Der glTF-Lader ist groß; er wird erst mit dem ersten Modell geholt.
+    await import('@babylonjs/loaders/glTF');
+    if (root.isDisposed()) return;
     const container = await LoadAssetContainerAsync(url, scene, { pluginExtension: pluginExtensionFor(url) });
     if (root.isDisposed()) {
       container.dispose();

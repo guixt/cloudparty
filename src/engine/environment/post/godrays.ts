@@ -1,4 +1,8 @@
-/** Sonnenstrahlen: volumetrisches Streulicht (Babylon) mit einer Sonnenscheibe in Richtung der Sonne. */
+/**
+ * Sonnenstrahlen: volumetrisches Streulicht (Babylon) mit einer Sonnenscheibe in Richtung der Sonne.
+ * Babylons Effekt gehört fest zu einer Kamera; die Spielkamera und die Voll-Aufnahmekamera (KI-Screenshot) haben deshalb
+ * je eine eigene Instanz. Deren Render-Ziel hängt an ihrer Kamera und kostet im Spiel nichts.
+ */
 import type { Camera } from '@babylonjs/core/Cameras/camera';
 import { Constants } from '@babylonjs/core/Engines/constants';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -10,7 +14,7 @@ import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { VolumetricLightScatteringPostProcess } from '@babylonjs/core/PostProcesses/volumetricLightScatteringPostProcess';
 import type { Scene } from '@babylonjs/core/scene';
 import { godRayStrength } from './looks';
-import { isTransientCamera } from './transient';
+import { isBareCamera, isTransientCamera } from './transient';
 
 const BASE_EXPOSURE = 0.32;
 const DISC_DISTANCE = 380;
@@ -27,8 +31,11 @@ export function createGodRays(scene: Scene, excluded: () => AbstractMesh[], onDi
   let enabled = false;
   let broken = false;
   let disc: Mesh | null = null;
-  let vls: VolumetricLightScatteringPostProcess | null = null;
-  let camera: Camera | null = null;
+  interface Rays {
+    camera: Camera;
+    vls: VolumetricLightScatteringPostProcess;
+  }
+  const rays: { game: Rays | null; capture: Rays | null } = { game: null, capture: null };
   const sun = new Vector3(0, 1, 0);
 
   const ensureDisc = (): Mesh => {
@@ -48,16 +55,19 @@ export function createGodRays(scene: Scene, excluded: () => AbstractMesh[], onDi
     return disc;
   };
 
-  const drop = () => {
-    if (vls) {
-      try {
-        if (camera) vls.dispose(camera);
-      } catch {
-        /* bereits freigegeben */
-      }
-      vls = null;
+  const drop = (slot: keyof typeof rays) => {
+    const r = rays[slot];
+    if (!r) return;
+    rays[slot] = null;
+    try {
+      r.vls.dispose(r.camera);
+    } catch {
+      /* bereits freigegeben */
     }
-    camera = null;
+  };
+  const dropAll = () => {
+    drop('game');
+    drop('capture');
   };
 
   return {
@@ -67,7 +77,7 @@ export function createGodRays(scene: Scene, excluded: () => AbstractMesh[], onDi
     setEnabled(on) {
       enabled = on && !broken;
       if (!enabled) {
-        drop();
+        dropAll();
         if (disc) disc.setEnabled(false);
       }
     },
@@ -81,37 +91,39 @@ export function createGodRays(scene: Scene, excluded: () => AbstractMesh[], onDi
     update() {
       if (!enabled || broken) return;
       const cam = scene.activeCamera;
-      // Während eines KI-Screenshots ist kurz die Screenshot-Kamera aktiv: Sonnenstrahlen dann nicht umhängen.
-      if (!cam || isTransientCamera(cam)) return;
+      if (!cam || isBareCamera(cam)) return;
+      // Während eines KI-Screenshots ist kurz die Aufnahmekamera aktiv: eigene Instanz, die der Spielkamera bleibt unberührt.
+      const slot = isTransientCamera(cam) ? 'capture' : 'game';
       const forward = cam.getForwardRay(1).direction;
       const elevation = (Math.asin(Math.min(1, Math.max(-1, sun.y))) * 180) / Math.PI;
       const strength = godRayStrength(elevation, Vector3.Dot(forward, sun));
       if (strength < 0.01) {
-        drop();
+        drop(slot);
         if (disc) disc.setEnabled(false);
         return;
       }
       try {
-        if (vls && camera !== cam) drop();
-        if (!vls) {
-          const mesh = ensureDisc();
-          mesh.setEnabled(true);
-          vls = new VolumetricLightScatteringPostProcess('env.godrays', 0.5, cam, mesh, 40, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, scene.getEngine(), false);
+        if (rays[slot] && rays[slot].camera !== cam) drop(slot);
+        const mesh = ensureDisc();
+        mesh.setEnabled(true); // die jeweils andere Kamera kann sie zuletzt ausgeblendet haben
+        let r = rays[slot];
+        if (!r) {
+          const vls = new VolumetricLightScatteringPostProcess('env.godrays', 0.5, cam, mesh, 40, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, scene.getEngine(), false);
           vls.weight = 0.6;
           vls.decay = 0.95;
           vls.density = 0.8;
           for (const m of excluded()) vls.excludedMeshes.push(m);
-          camera = cam;
+          rays[slot] = r = { camera: cam, vls };
         }
-        vls.exposure = BASE_EXPOSURE * strength;
+        r.vls.exposure = BASE_EXPOSURE * strength;
       } catch (error) {
         broken = true;
-        drop();
+        dropAll();
         console.warn('[environment] Sonnenstrahlen nicht verfügbar', error);
       }
     },
     dispose() {
-      drop();
+      dropAll();
       disc?.material?.dispose();
       disc?.dispose();
       disc = null;

@@ -102,3 +102,43 @@ describe('Platzhalter', () => {
     expect(refsOf('nichts', ['n1'])).toEqual({ id: 'n1' });
   });
 });
+
+describe('Urheber bei fehlgeschlagenen Werkzeugen', () => {
+  it('teils ausgeführt: die KI bleibt Urheber, nicht der Nutzer', async () => {
+    const t = setup();
+    const target = t.store.getState().order[0];
+    const r = await t.run('batch', { atomic: false, ops: [box(5, 'A'), { tool: 'update_entity', input: { id: target, name: 'Um' } }, { tool: 'add_entity', input: { ref: 'gibtsnicht', position: [0, 0, 0] } }] });
+    expect(r.content).toMatch(/Unbekannter ref/);
+    const s = t.store.getState();
+    expect(s.entities[target].meta?.by).toBe('ki-app');
+    expect(Object.values(s.entities).find((e) => e.name === 'A')?.meta?.by).toBe('ki-app');
+  });
+
+  it('Handler wirft nach einem Teil der Arbeit: trotzdem gestempelt', async () => {
+    const t = setup();
+    const add = t.store.getState().addEntity;
+    let n = 0;
+    t.store.setState({
+      addEntity: (e, o) => {
+        if (++n > 1) throw new Error('Abbruch');
+        add(e, o);
+      },
+    });
+    const known = new Set(t.store.getState().order);
+    const r = await t.run('add_wall', { from: [20, 0], to: [24, 0], height: 3, openings: [{ at: 2, width: 1, height: 2 }] });
+    expect(r.ok).toBe(false);
+    const fresh = t.store.getState().order.filter((id) => !known.has(id));
+    expect(fresh).toHaveLength(1);
+    expect(t.store.getState().entities[fresh[0]].meta?.by).toBe('ki-app');
+  });
+
+  it('zurückgenommener batch lässt den Urheber des Nutzers stehen', async () => {
+    const t = setup();
+    const target = t.store.getState().order[0];
+    t.store.getState().updateEntity(target, { name: 'von Hand' });
+    const before = t.store.getState().entities[target];
+    expect(before.meta?.by).toBe('nutzer');
+    await t.run('batch', { ops: [{ tool: 'update_entity', input: { id: target, name: 'Um' } }, { tool: 'add_entity', input: { ref: 'gibtsnicht', position: [0, 0, 0] } }] });
+    expect(t.store.getState().entities[target]).toEqual(before);
+  });
+});

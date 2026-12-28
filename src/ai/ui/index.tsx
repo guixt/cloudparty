@@ -6,17 +6,35 @@
  * TEST-HOOK: Ist `window.__cloudpartyAiMock` gesetzt (Objekt, das `AssistantApi` umsetzt),
  * nutzt `useAssistant()` es statt des echten Kerns. Ohne Wert ändert sich nichts.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { useStore } from 'zustand';
 import type { GameModule } from '../../core/context';
 import type { PanelProps } from '../../core/ui';
 import type { AssistantApi } from '../api';
 import { getAssistant } from '../core';
-import { AssistantPanel, AssistantWindow } from './panel';
-import { NotesBook } from './NotesPanel';
-import { SettingsDialog } from './settings';
+import { lazyWindow } from '../../ui/lazy';
+import type { AssistantPanel, AssistantWindow } from './panel';
 import { aiStore, aiWindow, createController, setActiveController, setOpen } from './state';
 import './ui.css';
+
+type WindowProps = Omit<ComponentProps<typeof AssistantWindow>, 'children'> & ComponentProps<typeof AssistantPanel>;
+
+/** Fenster samt Verlauf: ein gemeinsames Paket, damit nur einmal geladen wird. */
+const AssistantView = lazyWindow<WindowProps>(
+  async () => {
+    const { AssistantPanel, AssistantWindow } = await import('./panel');
+    return function AssistantView({ title, badge, onClose, onSettings, onBook, ...panel }) {
+      return (
+        <AssistantWindow title={title} badge={badge} onClose={onClose} onSettings={onSettings} onBook={onBook}>
+          <AssistantPanel {...panel} />
+        </AssistantWindow>
+      );
+    };
+  },
+  (p) => p.onClose(),
+);
+const NotesBook = lazyWindow(async () => (await import('./NotesPanel')).NotesBook, (p) => p.onClose());
+const SettingsDialog = lazyWindow(async () => (await import('./settings')).SettingsDialog, (p) => p.onClose());
 
 export function resolveAssistant(): AssistantApi | null {
   const mock = (globalThis as { __cloudpartyAiMock?: AssistantApi }).__cloudpartyAiMock;
@@ -65,9 +83,18 @@ function Overlay({ ctx }: PanelProps) {
   if (!open) return null;
   return (
     <>
-      <AssistantWindow title="KI-Assistent" badge={api?.getSettings().approval === 'auto' ? 'Auto' : undefined} onClose={() => { setBook(false); setOpen(false); }} onSettings={() => setSettings({ explain: false })} onBook={() => setBook(true)}>
-        <AssistantPanel api={api} store={aiStore} controller={controller} canBuild={canBuild} onOpenSettings={() => setSettings({ explain: true })} />
-      </AssistantWindow>
+      <AssistantView
+        title="KI-Assistent"
+        badge={api?.getSettings().approval === 'auto' ? 'Auto' : undefined}
+        onClose={() => { setBook(false); setOpen(false); }}
+        onSettings={() => setSettings({ explain: false })}
+        onBook={() => setBook(true)}
+        api={api}
+        store={aiStore}
+        controller={controller}
+        canBuild={canBuild}
+        onOpenSettings={() => setSettings({ explain: true })}
+      />
       {book && <NotesBook ctx={ctx} onClose={() => setBook(false)} />}
       {settings && api && <SettingsDialog api={api} explain={settings.explain} onClose={() => setSettings(null)} />}
     </>

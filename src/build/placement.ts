@@ -74,7 +74,8 @@ export function boxOfEntity(ctx: GameContext, id: string): Box {
 function addClones(ctx: GameContext, source: EntitySpec[], offset: Vec3): string[] {
   const clones = cloneEntities(source, offset);
   inUndoGroup(ctx, () => {
-    for (const c of clones) ctx.store.getState().addEntity(c, { source: 'local' });
+    // Ohne alten Urheber: Kopien von KI-Objekten gehören dem Nutzer, der Store stempelt sie.
+    for (const { meta: _meta, ...c } of clones) ctx.store.getState().addEntity(c, { source: 'local' });
   });
   ctx.store.getState().selectMany(clones.map((c) => c.id));
   return clones.map((c) => c.id);

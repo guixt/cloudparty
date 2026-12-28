@@ -5,9 +5,11 @@
 import { useStore } from 'zustand';
 import type { GameModule } from '../../core/context';
 import type { PanelProps } from '../../core/ui';
-import PlanWindow from './PlanWindow';
+import { lazyWindow } from '../../ui/lazy';
 import { closePlan, openPlan, planUi } from './ui';
 import './plan.css';
+
+const PlanWindow = lazyWindow(async () => (await import('./PlanWindow')).default, closePlan);
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;

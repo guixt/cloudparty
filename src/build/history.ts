@@ -32,6 +32,9 @@ export function changedKeys(a: EntitySpec, b: EntitySpec): string[] {
   return [...keys].filter((key) => !same((a as unknown as Record<string, unknown>)[key], (b as unknown as Record<string, unknown>)[key])).sort();
 }
 
+/** Wie `changedKeys`, aber ohne den Urheber-Stempel: Er allein ist keine Änderung und bekommt keinen Undo-Schritt. */
+const contentKeys = (a: EntitySpec, b: EntitySpec): string[] => changedKeys(a, b).filter((key) => key !== 'meta');
+
 /** Patch, der `from` in `to` überführt (fehlende Felder werden als undefined = löschen gesetzt). */
 export function patchBetween(from: EntitySpec, to: EntitySpec): Partial<EntitySpec> {
   const patch: Record<string, unknown> = {};
@@ -48,6 +51,8 @@ export class History {
   private lastChangeAt = 0;
   private groupDepth = 0;
   private groupOps: HistoryOp[] = [];
+  /** Letzte Operation der offenen Gruppe je Objekt (für den Urheber-Stempel). */
+  private groupLast = new Map<string, HistoryOp>();
   private offs: (() => void)[] = [];
 
   constructor(
@@ -71,7 +76,10 @@ export class History {
         if (source !== 'local' || transient) return;
         const before = this.pinned.get(entity.id) ?? prev;
         this.pinned.delete(entity.id);
-        if (changedKeys(before, entity).length === 0) return;
+        if (contentKeys(before, entity).length === 0) {
+          this.restamp(prev, entity);
+          return;
+        }
         this.push({ kind: 'change', id: entity.id, before, after: entity });
       }),
       this.bus.on('world.loaded', () => this.clear()),
@@ -105,6 +113,7 @@ export class History {
     if (this.groupDepth > 0 || this.groupOps.length === 0) return;
     const ops = this.groupOps;
     this.groupOps = [];
+    this.groupLast.clear();
     this.push(ops.length === 1 ? ops[0] : { kind: 'group', ops }, true);
   }
 
@@ -121,6 +130,7 @@ export class History {
   clear(): void {
     this.groupDepth = 0;
     this.groupOps = [];
+    this.groupLast.clear();
     this.undoStack = [];
     this.redoStack = [];
     this.pinned.clear();
@@ -135,10 +145,20 @@ export class History {
     return this.step(this.redoStack, this.undoStack, false);
   }
 
+  /** Nur der Urheber hat sich geändert (Stempel der KI-Werkzeuge): in den letzten Eintrag übernehmen, damit Redo ihn kennt. */
+  private restamp(prev: EntitySpec, entity: EntitySpec): void {
+    if (this.applying) return;
+    const op = this.groupDepth > 0 ? this.groupLast.get(entity.id) : this.undoStack[this.undoStack.length - 1];
+    if (op?.kind === 'change' && op.after === prev) op.after = entity;
+    else if (op?.kind === 'add' && op.entity === prev) op.entity = entity;
+  }
+
   private push(op: HistoryOp, fromGroup = false): void {
     if (this.applying) return;
     if (this.groupDepth > 0 && !fromGroup) {
       this.groupOps.push(op);
+      if (op.kind === 'change') this.groupLast.set(op.id, op);
+      else if (op.kind !== 'group') this.groupLast.set(op.entity.id, op);
       return;
     }
     const t = this.now();
@@ -148,10 +168,10 @@ export class History {
       top?.kind === 'change' &&
       top.id === op.id &&
       t - this.lastChangeAt < COALESCE_MS &&
-      same(changedKeys(top.before, top.after), changedKeys(op.before, op.after))
+      same(contentKeys(top.before, top.after), contentKeys(op.before, op.after))
     ) {
       top.after = op.after;
-      if (changedKeys(top.before, top.after).length === 0) this.undoStack.pop();
+      if (contentKeys(top.before, top.after).length === 0) this.undoStack.pop();
     } else {
       this.undoStack.push(op);
       if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
@@ -178,7 +198,7 @@ export class History {
 
   private apply(op: HistoryOp, undo: boolean): void {
     const state = this.store.getState();
-    const opts = { source: 'local' as const };
+    const opts = { source: 'local' as const, stamp: false };
     if (op.kind === 'group') {
       for (const inner of undo ? [...op.ops].reverse() : op.ops) this.apply(inner, undo);
       return;
