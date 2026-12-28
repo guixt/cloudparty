@@ -3,7 +3,10 @@
  * - Babylon beachtet pro Material standardmäßig nur 4 Lichter; Sonne und Himmelslicht belegen schon 2.
  *   Wir erlauben 8 und halten die nächsten MAX_POINT_LIGHTS Punktlichter eingeschaltet.
  * - Babylon wählt die Lichter sonst in Szenenreihenfolge, nicht nach Nähe. Darum schalten wir pro Bild
- *   (alle paar Frames) die dem Betrachter nächsten gewollten Punktlichter ein und weiter entfernte aus.
+ *   (alle paar Frames, sofort bei neuen Lichtern und bei Kamerawechsel) die dem Betrachter nächsten gewollten
+ *   Punktlichter ein und weiter entfernte aus.
+ * - Jedes Licht belegt im Shader einen Uniform-Block. Die Grafik erlaubt davon nur wenige (WebGL 2 mindestens 12);
+ *   darüber lässt sich das Material nicht übersetzen und das Objekt fehlt im Bild. `lightLimitFor` hält das ein.
  * Ein Punktlicht gehört dazu, wenn es `metadata.cpMainLight` trägt (siehe Entity-Prefabs).
  */
 import { PointLight } from '@babylonjs/core/Lights/pointLight';
@@ -20,8 +23,27 @@ export const MAX_POINT_LIGHTS = 16;
 export const MAX_LIGHTS_PER_MATERIAL = 2 + MAX_POINT_LIGHTS;
 const UPDATE_EVERY_FRAMES = 6;
 
-export function raiseLightLimit(material: Material): void {
-  if (material instanceof StandardMaterial || material instanceof PBRMaterial) material.maxSimultaneousLights = MAX_LIGHTS_PER_MATERIAL;
+/** Uniform-Blöcke, die Szene, Mesh, Material und Reserve (Knochen, Vorpass) neben den Lichtern brauchen. */
+const RESERVED_UNIFORM_BLOCKS = 4;
+const GL_MAX_VERTEX_UNIFORM_BLOCKS = 0x8a2b;
+const GL_MAX_FRAGMENT_UNIFORM_BLOCKS = 0x8a2d;
+
+/** Höchstzahl Lichter je Material bei `blocks` erlaubten Uniform-Blöcken je Shader (unbekannt: WebGL-2-Mindestwert 12). */
+export function lightLimitFor(blocks: number | null | undefined): number {
+  const n = typeof blocks === 'number' && Number.isFinite(blocks) && blocks > 0 ? blocks : 12;
+  return Math.max(4, Math.min(MAX_LIGHTS_PER_MATERIAL, Math.floor(n) - RESERVED_UNIFORM_BLOCKS));
+}
+
+/** Liest die Grenze der Grafik (kleinerer Wert aus Vertex- und Fragment-Shader). */
+function uniformBlocks(scene: Scene): number | null {
+  const gl = (scene.getEngine() as unknown as { _gl?: WebGL2RenderingContext })._gl;
+  if (!gl || typeof gl.getParameter !== 'function') return null;
+  const values = [GL_MAX_VERTEX_UNIFORM_BLOCKS, GL_MAX_FRAGMENT_UNIFORM_BLOCKS].map((key) => gl.getParameter(key) as unknown).filter((v): v is number => typeof v === 'number' && v > 0);
+  return values.length > 0 ? Math.min(...values) : null;
+}
+
+export function raiseLightLimit(material: Material, limit = MAX_LIGHTS_PER_MATERIAL): void {
+  if (material instanceof StandardMaterial || material instanceof PBRMaterial) material.maxSimultaneousLights = limit;
 }
 
 /** Wählt aus (Abstand, gewollt)-Einträgen die Indizes der einzuschaltenden Lichter: die nächsten `max` gewollten. */
@@ -36,13 +58,16 @@ export function pickNearest(entries: { distance: number; wanted: boolean }[], ma
 
 export function installPointLightSupport(ctx: GameContext): () => void {
   const { scene, store } = ctx;
-  for (const material of scene.materials) raiseLightLimit(material);
-  const materialObserver = scene.onNewMaterialAddedObservable.add(raiseLightLimit);
+  const limit = lightLimitFor(uniformBlocks(scene));
+  for (const material of scene.materials) raiseLightLimit(material, limit);
+  const materialObserver = scene.onNewMaterialAddedObservable.add((material) => raiseLightLimit(material, limit));
 
   let frame = 0;
+  let lastCamera = scene.activeCamera;
+  let lastCount = -1;
   const cam = new Vector3();
   const update = (scene: Scene) => {
-    const maxLights = Math.max(0, Math.min(MAX_POINT_LIGHTS, ctx.quality.features().maxPointLights));
+    const maxLights = Math.max(0, Math.min(limit - 2, ctx.quality.features().maxPointLights));
     const lights = scene.lights.filter((light): light is PointLight => light instanceof PointLight && !!(light.metadata as { cpMainLight?: boolean } | null)?.cpMainLight);
     if (lights.length <= maxLights && lights.every((light) => isWanted(light))) {
       for (const light of lights) if (!light.isEnabled(false)) light.setEnabled(true);
@@ -65,7 +90,12 @@ export function installPointLightSupport(ctx: GameContext): () => void {
 
   const frameObserver = scene.onBeforeRenderObservable.add(() => {
     frame += 1;
-    if (frame % UPDATE_EVERY_FRAMES === 0) update(scene);
+    // Neue Lichter sind zunächst alle an, eine Aufnahmekamera steht woanders: dann nicht auf den Takt warten.
+    // Anzahl statt onNewLightAddedObservable, weil Babylon das erst über einen Zeitgeber meldet.
+    if (scene.lights.length === lastCount && scene.activeCamera === lastCamera && frame % UPDATE_EVERY_FRAMES !== 0) return;
+    lastCount = scene.lights.length;
+    lastCamera = scene.activeCamera;
+    update(scene);
   });
   return () => {
     scene.onNewMaterialAddedObservable.remove(materialObserver);
