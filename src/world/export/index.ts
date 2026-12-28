@@ -3,12 +3,20 @@ import { worldFileName } from '../persistence/io';
 import type { GameContext } from '../../core/context';
 import { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
 import { buildManifest } from './manifest';
-import { exportGlb, type ExportResult } from './gltf';
+import type { ExportOptions, ExportResult } from './gltf';
 
 export { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
 export { applyBlenderReturn, describeBlenderReport, diffBlenderReturn, parseBlenderReturn } from './blenderImport';
-export { exportGlb, selectExportEntities, entityExtras } from './gltf';
 export { exportMaterialPlan } from './materialPlan';
+
+/** Holt den glTF-Exporter erst beim ersten Export. Reine Helfer (selectExportEntities, entityExtras) direkt aus ./gltf importieren. */
+export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): Promise<ExportResult> {
+  const gltf = await import('./gltf').catch((error: unknown) => {
+    console.warn('[export] glTF-Exporter konnte nicht geladen werden', error);
+    throw new Error('Der Exporter konnte nicht geladen werden. Bitte die Verbindung prüfen und noch einmal versuchen.');
+  });
+  return gltf.exportGlb(ctx, options);
+}
 
 function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);

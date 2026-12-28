@@ -8,12 +8,23 @@ import type { PanelProps } from '../core/ui';
 import type { LibraryApi } from './api';
 import { groundPointAtClient } from './ground';
 import { getLibrary, setLibrary } from './instance';
-import { LibraryOverlay } from './panel';
+import { lazyWindow } from '../ui/lazy';
 import { createLibrary, type LibraryService } from './service';
 import { DRAG_TYPE, libraryUi } from './ui';
 import './library.css';
 
 export { getLibrary };
+
+const LibraryOverlay = lazyWindow<PanelProps>(
+  async () => (await import('./panel')).LibraryOverlay,
+  () => libraryUi.setState({ open: false, saveOpen: false, dragging: null }),
+);
+
+/** Lädt Fenster und Speichern-Dialog erst, wenn etwas davon gezeigt wird. */
+function Overlay(props: PanelProps) {
+  const visible = useStore(libraryUi, (s) => s.open || s.saveOpen || s.dragging !== null);
+  return visible ? <LibraryOverlay {...props} /> : null;
+}
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -86,7 +97,7 @@ const mod: GameModule = {
       ctx.bus.on('ui.openLibrary', () => libraryUi.setState({ open: true })),
       ctx.bus.on('world.loaded', () => libraryUi.setState({ saveOpen: false })),
       ctx.ui.register({ id: 'library-button', slot: 'toolbar', order: 45, component: ToolbarButton }),
-      ctx.ui.register({ id: 'library-overlay', slot: 'overlay', component: (props: PanelProps) => <LibraryOverlay {...props} /> }),
+      ctx.ui.register({ id: 'library-overlay', slot: 'overlay', component: Overlay }),
     );
   },
   dispose() {

@@ -1,6 +1,6 @@
 /** Modulweiter Zustand des Skript-Editors (welches Objekt ist offen, Konsole). */
 import { createStore } from 'zustand/vanilla';
-import { ConsoleStore } from './logic';
+import { ConsoleStore } from './console';
 
 export interface EditorUiState {
   entityId: string | null;
