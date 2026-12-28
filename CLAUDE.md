@@ -23,6 +23,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `src/scripting/` – Skript-Laufzeit (`runtime`) und Editor (`editor`, CodeMirror).
 - `src/plan/` – Pläne für lange KI-Aufträge (`core`, `editor`, `run`).
 - `src/graph/` – Logik-Graph-Editor und KI-Unterstützung (`editor`, `ai`).
+- `src/site/` – Bauplan (`core` Zugriff, `ui` Overlay und Abschnitt, `templates` Möblierung); Vertrag `shared/site.ts`, Doku `docs/bauplan.md`.
 - `src/library/` – Bibliothek wiederverwendbarer Objekte und Gruppen.
 - `src/net/` – Client-Netz: Verbindung, Synchronisation, Chat, entfernte Avatare.
 - `src/ui/shell/` – Shell mit Menüs, Weltwahl und Anmeldung; `src/ui/graphics/` Grafik-Einstellungen.
@@ -30,7 +31,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `server/` – `index.ts`, `context.ts`, `api/` (REST), `realtime/` (WebSocket).
 - `mcp/` – MCP-Server (`server.ts`, `bridge.ts`, `rpc.ts`).
 - `src/ai/notes/`, `src/ai/knowledge/` – Erfahrungsbuch (Notizen, Wünsche, Rezepte, Playbook); Vertrag `shared/notes.ts`, Doku `docs/erfahrungsbuch.md`.
-- `docs/` – `freiform.md` (gekrümmte Flächen), `architecture.md`, `worldspec.md`, `style-reference.md`, `reference/` (Bilder).
+- `docs/` – `bauplan.md`, `freiform.md` (gekrümmte Flächen), `architecture.md`, `worldspec.md`, `style-reference.md`, `reference/` (Bilder).
 - `scripts/` – E2E- und Vorschau-Skripte.
 
 ## Konventionen
@@ -49,12 +50,15 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - Neues KI-Werkzeug: (1) Namen in die Union `AiToolName` (`shared/aiTools/types.ts`) und ans Ende von `TOOL_ORDER` (`shared/aiTools/index.ts`; die Reihenfolge hängt am Prompt-Cache der API), (2) Schema in die passende Gruppen-Datei unter `shared/aiTools/`, (3) Handler in die Tabelle der Gruppe in `src/ai/core/*Tools.ts` (läuft über `registerHandlers` in `src/ai/core/registry.ts`; bei einer neuen Datei per `import` in `tools.ts` einbinden), (4) Hinweis in `prompt.ts`, (5) Test. `registry.test.ts` prüft, dass Schema und Handler zusammenpassen; ein neues Werkzeug ändert den dort festgehaltenen Hash von `AI_TOOLS` absichtlich, dann `EXPECTED_ORDER`, Länge und SHA im Test anpassen. Validierungshelfer stehen in `validate.ts`, Ziel-Auflösung (ids, Namen, Gruppen) in `targets.ts`.
 - Gruppen-ids und Namen löst man mit `resolveTargets` / `getEntityOrGroup` (`src/ai/core/tools.ts`) auf, nicht von Hand.
 - Grenzen in Prompts kommen aus `getRunLimits` (`src/ai/core/runLimits.ts`), nie als feste Zahlen.
+- Grundformen teilen Material (Pool in `src/world/entities/materials.ts`) und werden meist als Instanzen gezeichnet: Aussehen nur über Store oder `updateMainMaterials` ändern, nie `mesh.material` direkt. Hervorhebung über `src/world/highlightProxy.ts`.
+- Fenster und schwere Bibliotheken (CodeMirror, glTF) laden über `src/ui/lazy.tsx` bzw. dynamischen Import; nicht statisch importieren.
+- Hilfsobjekte im Baumodus mit `markBuildOnly` kennzeichnen, sonst stehen sie in `look`-Bildern.
 - `localStorage`-Schlüssel der KI stehen in `AI_STORAGE_KEYS` (`shared/aiTools/limits.ts`).
 
 ## So prüfst du eine Änderung
 
 1. `npx tsc --noEmit -p .` – muss ohne Fehler laufen.
-2. `npx vitest run` – alle Tests grün (Ausgangsstand 941).
+2. `npx vitest run` – alle Tests grün (Ausgangsstand über 1480).
 3. `npm run build` – bei Änderungen an Importen, Assets oder Konfiguration.
 4. Bei UI-Änderungen: Seite mit Playwright (SwiftShader, `?server=off`) laden, Screenshot machen und ansehen.
 

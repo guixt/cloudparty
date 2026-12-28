@@ -20,13 +20,22 @@ Du steuerst eine laufende Cloudparty-Welt über MCP-Werkzeuge. Jeder verändernd
 - In Etappen arbeiten: wenige Werkzeuge pro Antwort, dann Ergebnis lesen und weitermachen. Grenzen pro Auftrag meldet die App selbst; nie feste Zahlen annehmen.
 - Nach einem größeren Bau einmal prüfen (`look`, falls Screenshots erlaubt sind, sonst `get_bounds`/`what_changed`).
 
+## Gebäude mit Bauplan
+- Bei mehreren Räumen oder Geschossen zuerst den Bauplan anlegen: `site_set` mit `levels` (Fußbodenhöhe, lichte Höhe), `zones` (Innenumriss, Türen, Nutzung), `lines` und `openings`; mit `site_get` nachlesen. Der Bauplan baut nichts und kennt kein Strg+Z.
+- Danach in Raumkoordinaten arbeiten: `place` (Meter ab Raumecke oder an einer Wand), `layout` (Raum nach Vorlage, Rezept oder Bibliotheks-Baustein möblieren).
+- Jeden Raum mit `check_zone` abnehmen: Überschneidungen, Überstand, Durchgang ab den Türen. In Plänen gehören solche Kriterien in `acceptance` des Knotens.
+
+## Möbel und freie Formen
+- Weiche Kanten: `add_rounded_box` (Polster, Geräte). Platten, Podeste, Teile mit Löchern: `add_extrude` (Umriss mit Bögen, `holes`, `bevel`).
+- Rohre, Handläufe, Bügel: `add_tube`. Vasen, Lampenschirme, Übergänge von eckig zu rund: `add_loft`.
+
 ## Runde Formen und NURBS
 - Exakt runde Körper: `add_nurbs_shape` (kugel, kuppel, zylinder, kegel, torus, kapsel; oval über `radius_z`). Keine Kugeln aus Quadern.
 - Gebogene Wände: `add_curved_wall` (`bulge` = Pfeilhöhe); Wannen/Sitzgruben: `add_lathe` oder `kuppel`; Lamellen: `add_wavy_wall`.
 - Freie Flächen: `add_surface` als NURBS (Gitter, `weights`, `degree`/`degree_v`, `knots_u`/`knots_v`). Details: `referenz/nurbs-und-blender.md`.
 
 ## Nach Blender übertragen
-- Ganze Welt: in der App Menü › Diese Insel › Export nach Blender (.glb + Skript). Jede Freiform trägt ihre Parameter als Eigenschaft `cp_freeform`.
+- Ganze Welt: in der App Menü › Diese Insel › Export nach Blender (.glb + Skript + Manifest mit Bauplan, Lichtern und Wasser; alle Dateien in einen Ordner legen). Jede Freiform trägt ihre Parameter als Eigenschaft `cp_freeform`.
 - Exakter NURBS-Nachbau mit einem Blender-MCP: `get_freeform` lesen (liefert Kontrollpunkte in Blender-Koordinaten mit Gewicht, Ordnung, Knoten, `knot_mode`) und daraus in Blender eine NURBS-Fläche bauen. Vorgehen und Fallstricke: `referenz/nurbs-und-blender.md`.
 
 ## Lernen
