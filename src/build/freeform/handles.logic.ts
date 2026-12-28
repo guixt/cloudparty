@@ -87,6 +87,8 @@ export function handlesOf(state: FreeformState): HandleInfo[] {
       state.grid.forEach((row, r) => row.forEach((p, c) => out.push({ ref: { kind: 'patch', row: r, col: c }, local: [p[0], p[1], p[2]] })));
       return out;
     }
+    default:
+      return []; // Griffe der neueren Arten ergänzt die zuständige Einheit
   }
 }
 

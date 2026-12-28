@@ -38,6 +38,9 @@ function insideCut(p: Vec3, c: CutOp): boolean {
 function thicknessOf(s: FreeformState): number {
   if (s.kind === 'sweep') return s.thickness;
   if (s.kind === 'patch') return s.thickness ?? 0;
+  if (s.kind === 'extrude') return s.height;
+  if (s.kind === 'rbox') return Math.min(...s.size);
+  if (s.kind === 'tube') return 2 * Math.min(s.radius, s.radiusEnd ?? s.radius);
   return 0;
 }
 

@@ -78,9 +78,18 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['add_stair', true],
   ['add_railing', true],
   ['add_colonnade', true],
+  ['add_extrude', true],
+  ['add_rounded_box', true],
+  ['add_tube', true],
+  ['add_loft', true],
+  ['site_get', false],
+  ['site_set', false],
+  ['check_zone', false],
+  ['place', true],
+  ['layout', true],
 ];
-const EXPECTED_JSON_LENGTH = 97074;
-const EXPECTED_JSON_SHA256 = '77d8a94c268f7d67420f2268ed3cc232b622501f7bfb9462d58639364babee8c';
+const EXPECTED_JSON_LENGTH = 98182;
+const EXPECTED_JSON_SHA256 = '3483749067ecdd3e67ebc1bfefef1867d5de2593e9337d8471a17a928056efd1';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

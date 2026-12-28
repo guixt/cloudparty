@@ -1,8 +1,12 @@
 /** Freiform: Netze aus Parametern. Reine Rechnung (ohne Babylon), von Client, KI-Werkzeugen und Server gemeinsam genutzt. */
+import { buildExtrude } from './extrude';
 import { buildLathe } from './lathe';
+import { buildLoft } from './loft';
 import { buildPatch } from './patch';
+import { buildRbox } from './rbox';
 import { sanitizeFreeformState } from './sanitize';
 import { buildSweep } from './sweep';
+import { buildTube } from './tube';
 import type { FreeformState, MeshData, Vec3 } from './types';
 import { meshBounds } from './util';
 
@@ -20,6 +24,14 @@ export function buildFreeformMesh(state: FreeformState): MeshData {
       return buildSweep(state);
     case 'patch':
       return buildPatch(state);
+    case 'extrude':
+      return buildExtrude(state);
+    case 'rbox':
+      return buildRbox(state);
+    case 'tube':
+      return buildTube(state);
+    case 'loft':
+      return buildLoft(state);
   }
 }
 

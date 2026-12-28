@@ -71,6 +71,80 @@ export interface PatchParams {
   subdivisions?: [number, number];
 }
 
+/**
+ * Extrusion: geschlossener Umriss im Grundriss (x/z, Bögen über `bulge` wie beim Sweep), nach oben (+y) gezogen.
+ * Für Tischplatten, Podeste, Buchstaben, Fassadenteile; Löcher als weitere geschlossene Umrisse.
+ */
+export interface ExtrudeParams {
+  kind: 'extrude';
+  /** Umriss, ohne den ersten Punkt am Ende zu wiederholen; Umlaufrichtung beliebig. */
+  outline: PathPoint[];
+  holes?: PathPoint[][];
+  height: number;
+  /** Höhe der Unterkante (Standard 0). */
+  y0?: number;
+  /** Radius der gerundeten Ober- und Unterkante in m (0 = scharf); wird auf die Hälfte der Höhe begrenzt. */
+  bevel?: number;
+  /** Stufen der Rundung (1 = gerade Fase, Standard 4). */
+  bevelSegments?: number;
+  /** Segmente je Bogen (Standard 12). */
+  segments?: number;
+}
+
+/** Quader mit gerundeten Kanten und Ecken (Polster, Geräte, Möbel). Ursprung = Mitte der Unterseite. */
+export interface RboxParams {
+  kind: 'rbox';
+  /** Breite x, Höhe y, Tiefe z. */
+  size: Vec3;
+  /** Kantenradius; wird auf die halbe kleinste Kante begrenzt. */
+  radius: number;
+  /** Stufen je Viertelkreis (Standard 4). */
+  segments?: number;
+}
+
+/** Rohr mit rundem Querschnitt entlang einer 3D-Kurve (Handläufe, Leitungen, Bügel, Äste). */
+export interface TubeParams {
+  kind: 'tube';
+  path: Vec3[];
+  radius: number;
+  /** Radius am Ende (Standard = radius), linear verjüngt. */
+  radiusEnd?: number;
+  /** Innenradius eines Hohlrohrs (0 bzw. weggelassen = voll). */
+  inner?: number;
+  closed?: boolean;
+  /** Glatte Kurve (Catmull-Rom) durch die Punkte statt gerader Stücke mit Gehrung. */
+  smooth?: boolean;
+  /** Ecken des Querschnitts (Standard 16). */
+  sides?: number;
+  /** Unterteilungen je Punktabstand bei smooth (Standard 8). */
+  segments?: number;
+}
+
+/** Querschnitt eines Übergangs: liegt waagerecht (Ebene x/z) mit Mitte `at`. */
+export interface LoftSection {
+  at: Vec3;
+  shape: 'circle' | 'rect' | 'points';
+  /** [Breite x, Tiefe z] für circle (oval möglich) und rect. */
+  size?: Vec2;
+  /** Umriss relativ zu `at` für shape = points. */
+  points?: Vec2[];
+  /** Eckenradius für rect. */
+  corner?: number;
+  /** Drehung um Y in Grad. */
+  rotY?: number;
+}
+/** Übergang (Loft) zwischen mindestens zwei Querschnitten (Vasen mit eckigem Fuß, Lampenschirme, Karosserien). */
+export interface LoftParams {
+  kind: 'loft';
+  sections: LoftSection[];
+  /** Weicher Verlauf (Catmull-Rom) zwischen den Querschnitten statt gerader Übergänge. */
+  smooth?: boolean;
+  /** Boden und Deckel schließen (Standard true). */
+  caps?: boolean;
+  /** Ecken je Querschnitt (Standard 32). */
+  sides?: number;
+}
+
 /** Boolescher Schnitt (Subtraktion) in lokalen Koordinaten der Freiform. */
 export interface CutOp {
   shape: 'box' | 'cylinder' | 'sphere';
@@ -81,7 +155,9 @@ export interface CutOp {
   rotY?: number;
 }
 
-export type FreeformShape = LatheParams | SweepParams | PatchParams;
+export type FreeformShape = LatheParams | SweepParams | PatchParams | ExtrudeParams | RboxParams | TubeParams | LoftParams;
+export type FreeformKind = FreeformShape['kind'];
+export const FREEFORM_KINDS: readonly FreeformKind[] = ['lathe', 'sweep', 'patch', 'extrude', 'rbox', 'tube', 'loft'];
 export type FreeformState = FreeformShape & { cuts?: CutOp[] };
 
 /** Fertiges Netz (Arrays flach: positions/normals je 3, uvs je 2 pro Vertex; indices = Dreiecke). */
@@ -97,6 +173,10 @@ export const FREEFORM_LIMITS = {
   maxGrid: 16,
   maxSegments: 256,
   maxCuts: 8,
+  /** Löcher einer Extrusion, Querschnitte eines Übergangs, Ecken eines Rohr-/Loft-Querschnitts. */
+  maxHoles: 8,
+  maxSections: 24,
+  maxSides: 48,
   maxSize: 200,
   maxVertices: 60000,
 } as const;

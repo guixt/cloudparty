@@ -2,6 +2,7 @@
 import { worldFileName } from '../persistence/io';
 import type { GameContext } from '../../core/context';
 import { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
+import { buildManifest } from './manifest';
 import { exportGlb, type ExportResult } from './gltf';
 
 export { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
@@ -39,6 +40,8 @@ export async function exportForBlender(ctx: GameContext, options: BlenderExportO
     const back = buildBlenderReturnScript({ jsonFile: base + '-rueckgabe.json' });
     download(new Blob([back], { type: 'text/x-python' }), base + '-rueckgabe.py');
   }
+  const manifest = buildManifest(ctx, result, options.ids);
+  if (manifest) download(new Blob([JSON.stringify(manifest, null, 1)], { type: 'application/json' }), result.fileName.replace(/\.glb$/, '') + '-manifest.json');
   return result;
 }
 

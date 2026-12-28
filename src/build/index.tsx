@@ -2,6 +2,7 @@
  * Paket 6 – Build-Modus: Umschalten (Tab), Orbit-Kamera, Auswahl, Gizmos,
  * Palette, Inspector, Undo/Redo.
  */
+import { SiteOverlay } from '../site/ui/overlay';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
 import '../engine/sideEffects';
 import type { GameModule } from '../core/context';
@@ -41,6 +42,8 @@ const build: GameModule = {
     const gizmos = new GizmoController(ctx, history);
     const ffHandles = new FreeformHandles(ctx, history);
     ffHandles.attach();
+    const siteOverlay = new SiteOverlay(ctx);
+    siteOverlay.attach();
     runtime.history = history;
     runtime.camera = cam;
 
@@ -243,6 +246,7 @@ const build: GameModule = {
     cleanups.push(() => {
       history.dispose();
       ffHandles.dispose();
+      siteOverlay.dispose();
       gizmos.dispose();
       highlight.dispose();
       cam.dispose();

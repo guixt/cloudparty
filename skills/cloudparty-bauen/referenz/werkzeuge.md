@@ -216,3 +216,30 @@ Baut ein Geländer als Gruppe entlang `path` (wie add_curved_wall, `closed` für
 
 ## add_colonnade (ändert die Welt)
 Baut einen Säulengang als Gruppe: Säulen entlang `path` (wie add_curved_wall, `closed` für Rundum) mit Abstand ≈ `spacing` (Standard 3, gleichmäßig verteilt, Anfang und Ende inklusive), `height` (Standard 3), `diameter` (Standard 0.4) ab `y` (Standard 0). `column`: cylinder (Standard), box oder lathe (Drehkörper mit Basis und Kapitell). `architrave: true` legt einen Balken (Freiform entlang des Pfades, `architrave_height` Standard 0.4) auf die Säulen.
+
+## add_extrude (ändert die Welt)
+Noch nicht umgesetzt.
+
+## add_rounded_box (ändert die Welt)
+Noch nicht umgesetzt.
+
+## add_tube (ändert die Welt)
+Noch nicht umgesetzt.
+
+## add_loft (ändert die Welt)
+Noch nicht umgesetzt.
+
+## site_get
+Noch nicht umgesetzt.
+
+## site_set
+Noch nicht umgesetzt.
+
+## check_zone
+Noch nicht umgesetzt.
+
+## place (ändert die Welt)
+Noch nicht umgesetzt.
+
+## layout (ändert die Welt)
+Noch nicht umgesetzt.

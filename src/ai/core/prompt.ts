@@ -3,6 +3,9 @@ import { promptNotesSection } from './promptNotes';
 import { promptAskSection } from './promptAsk';
 import { promptRecipesSection } from './promptRecipes';
 import { promptReflectSection } from './promptReflect';
+import { promptShapesSection } from './promptShapes';
+import { promptSiteSection } from './promptSite';
+import { promptLayoutSection } from './promptLayout';
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { MAX_BRICK_STUDS } from '../../../shared/bricks';
 import { FREEFORM_LIMITS } from '../../../shared/freeform/types';
@@ -72,7 +75,7 @@ export function buildSystemPrompt(state: Pick<WorldState, 'world'>, opts: { maxO
 
 /** Zusätzliche Abschnitte (Erfahrungsbuch, Rückfragen, Rezepte, Lernschritt); jede Einheit pflegt ihre eigene Datei. */
 function extraPromptSections(): string {
-  return [promptNotesSection(), promptAskSection(), promptRecipesSection(), promptReflectSection()].filter((s) => s !== '').map((s) => `\n\n${s}`).join('');
+  return [promptNotesSection(), promptAskSection(), promptRecipesSection(), promptReflectSection(), promptShapesSection(), promptSiteSection(), promptLayoutSection()].filter((s) => s !== '').map((s) => `\n\n${s}`).join('');
 }
 
 function buildBasePrompt(state: Pick<WorldState, 'world'>, opts: { maxOutputTokens?: number } = {}): string {

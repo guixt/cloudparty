@@ -1,5 +1,6 @@
 /** Prüfung und Bereinigung eines Freiform-States nach FREEFORM_LIMITS. Wirft `Error` mit deutscher Meldung bei Unbrauchbarem. */
 import {
+  FREEFORM_KINDS,
   FREEFORM_LIMITS as L,
   type CutOp,
   type FreeformState,
@@ -10,40 +11,14 @@ import {
   type Vec2,
   type Vec3,
 } from './types';
-
-type Rec = Record<string, unknown>;
+import { bool, isRec, num, req, vec2, vec3, type Rec } from './check';
+import { sanitizeExtrude } from './extrude';
+import { sanitizeLoft } from './loft';
+import { sanitizeRbox } from './rbox';
+import { sanitizeTube } from './tube';
 
 /** Mindesthöhe einer Sweep-Wand in m (flache Wege und Beläge). */
 export const FREEFORM_MIN_WALL_HEIGHT = 0.02;
-
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Optionale Zahl: undefined/null → Standard; sonst endlich und geklemmt. */
-function num(v: unknown, name: string, def: number, min: number, max: number): number {
-  if (v === undefined || v === null) return def;
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`Freiform: ${name} muss eine endliche Zahl sein.`);
-  return Math.min(max, Math.max(min, v));
-}
-
-/** Pflichtzahl. */
-function req(v: unknown, name: string, min: number, max: number): number {
-  if (v === undefined || v === null) throw new Error(`Freiform: ${name} fehlt.`);
-  return num(v, name, 0, min, max);
-}
-
-function vec2(v: unknown, name: string, min: number, max: number): Vec2 {
-  if (!Array.isArray(v) || v.length < 2) throw new Error(`Freiform: ${name} muss [a, b] sein.`);
-  return [num(v[0], name, 0, min, max), num(v[1], name, 0, min, max)];
-}
-
-function vec3(v: unknown, name: string, min: number, max: number): Vec3 {
-  if (!Array.isArray(v) || v.length < 3) throw new Error(`Freiform: ${name} muss [x, y, z] sein.`);
-  return [num(v[0], name, 0, min, max), num(v[1], name, 0, min, max), num(v[2], name, 0, min, max)];
-}
-
-function bool(v: unknown): boolean | undefined {
-  return v === undefined || v === null ? undefined : !!v;
-}
 
 function sanitizeLathe(r: Rec): LatheParams {
   if (!Array.isArray(r.profile)) throw new Error('Freiform: Drehkörper braucht ein Profil (Liste von [Radius, y]).');
@@ -208,8 +183,20 @@ export function sanitizeFreeformState(raw: unknown): FreeformState {
     case 'patch':
       shape = sanitizePatch(raw);
       break;
+    case 'extrude':
+      shape = sanitizeExtrude(raw);
+      break;
+    case 'rbox':
+      shape = sanitizeRbox(raw);
+      break;
+    case 'tube':
+      shape = sanitizeTube(raw);
+      break;
+    case 'loft':
+      shape = sanitizeLoft(raw);
+      break;
     default:
-      throw new Error('Freiform: kind muss lathe, sweep oder patch sein.');
+      throw new Error(`Freiform: kind muss eines von ${FREEFORM_KINDS.join(', ')} sein.`);
   }
   if (raw.cuts !== undefined && raw.cuts !== null) {
     if (!Array.isArray(raw.cuts)) throw new Error('Freiform: cuts muss eine Liste sein.');

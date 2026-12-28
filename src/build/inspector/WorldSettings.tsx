@@ -2,6 +2,7 @@ import { useStore } from 'zustand';
 import type { EnvironmentSpec, SkyPreset } from '../../../shared/types';
 import type { GameContext } from '../../core/context';
 import { labelForRef } from '../catalog';
+import { SiteSection } from '../../site/ui/SiteSection';
 import { Field, NumField, Section, TextField } from '../fields';
 
 function directionOf(env: EnvironmentSpec): { azimuth: number; elevation: number } {
@@ -55,6 +56,7 @@ export function WorldSettings({ ctx }: { ctx: GameContext }) {
           </Field>
         </div>
       </Section>
+      <SiteSection ctx={ctx} />
       <Section title={`Objekte (${order.length})`}>
         <div className="cpb-list">
           {order.map((id) => {

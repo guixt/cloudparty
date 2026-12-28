@@ -22,6 +22,9 @@ import { recipeToolDefs } from './recipes';
 import { batchToolDefs } from './batch';
 import { pathToolDefs } from './paths';
 import { generatorToolDefs } from './generators';
+import { shapeToolDefs } from './shapes';
+import { siteToolDefs } from './site';
+import { layoutToolDefs } from './layout';
 
 export * from './limits';
 export * from './types';
@@ -104,11 +107,20 @@ export const TOOL_ORDER: readonly AiToolName[] = [
   'add_stair',
   'add_railing',
   'add_colonnade',
+  'add_extrude',
+  'add_rounded_box',
+  'add_tube',
+  'add_loft',
+  'site_get',
+  'site_set',
+  'check_zone',
+  'place',
+  'layout',
 ];
 
 function assemble(): AiToolDefinition[] {
   const byName = new Map<string, AiToolDefinition>();
-  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs, ...pathToolDefs, ...generatorToolDefs]) {
+  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs, ...pathToolDefs, ...generatorToolDefs, ...shapeToolDefs, ...siteToolDefs, ...layoutToolDefs]) {
     if (byName.has(def.name)) throw new Error(`Doppeltes Werkzeug-Schema: ${def.name}`);
     byName.set(def.name, def);
   }

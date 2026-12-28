@@ -97,6 +97,9 @@ export interface GameEvents {
   // --- Plan-Board ---
   /** Ein Plan wurde angelegt, geändert oder gelöscht (planId leer = Pläne neu geladen). */
   'plan.changed': { planId: string };
+  // --- Bauplan ---
+  /** Geschosse, Zonen, Linien oder Öffnungen haben sich geändert. */
+  'site.changed': Record<string, never>;
   /** Öffnet das Plan-Fenster (optional mit gewähltem Plan). */
   'ui.openPlan': { planId?: string };
   /** Der Nutzer möchte einen Knoten (oder alle offenen Knoten) ausführen lassen. */

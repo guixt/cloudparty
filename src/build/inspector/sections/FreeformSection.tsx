@@ -4,7 +4,7 @@ import type { EntitySpec } from '../../../../shared/types';
 import { Field, Section } from '../../fields';
 import { formatNumber } from '../../logic';
 
-const KIND_LABEL = { lathe: 'Drehkörper', sweep: 'Sweep', patch: 'Fläche' } as const;
+const KIND_LABEL = { lathe: 'Drehkörper', sweep: 'Sweep', patch: 'Fläche', extrude: 'Extrusion', rbox: 'Runder Quader', tube: 'Rohr', loft: 'Übergang' } as const;
 
 /** Beispiel-State je Art (für „Als Vorlage zurücksetzen“). */
 const TEMPLATES: Record<FreeformState['kind'], FreeformState> = {
@@ -30,6 +30,10 @@ const TEMPLATES: Record<FreeformState['kind'], FreeformState> = {
     degree: 2,
     thickness: 0.1,
   },
+  extrude: { kind: 'extrude', outline: [{ p: [-0.8, -0.4] }, { p: [0.8, -0.4], bulge: -0.2 }, { p: [0.8, 0.4] }, { p: [-0.8, 0.4], bulge: -0.2 }], height: 0.05, y0: 0.7, bevel: 0.015 },
+  rbox: { kind: 'rbox', size: [1.6, 0.45, 0.8], radius: 0.12 },
+  tube: { kind: 'tube', path: [[-0.6, 0, 0], [-0.6, 1, 0], [0.6, 1, 0], [0.6, 0, 0]], radius: 0.03, smooth: true },
+  loft: { kind: 'loft', smooth: true, sections: [{ at: [0, 0, 0], shape: 'rect', size: [0.3, 0.3], corner: 0.04 }, { at: [0, 0.4, 0], shape: 'circle', size: [0.45, 0.45] }, { at: [0, 0.8, 0], shape: 'circle', size: [0.2, 0.2] }] },
 };
 
 /** Textfeld mit Übernahme beim Verlassen/Enter; `onCommit` liefert eine Fehlermeldung oder null. */

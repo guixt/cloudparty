@@ -70,7 +70,16 @@ export type AiToolName =
   | 'add_path_band'
   | 'add_stair'
   | 'add_railing'
-  | 'add_colonnade';
+  | 'add_colonnade'
+  | 'add_extrude'
+  | 'add_rounded_box'
+  | 'add_tube'
+  | 'add_loft'
+  | 'site_get'
+  | 'site_set'
+  | 'check_zone'
+  | 'place'
+  | 'layout';
 
 export interface AiToolDefinition {
   name: AiToolName;
