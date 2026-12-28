@@ -23,7 +23,7 @@ import { baseEntityFor, isKnownRef, knownRefs } from './refs';
 import { getHandler, registerHandlers } from './registry';
 import { getRunLimits } from './runLimits';
 import { wrapData } from './summary';
-import { applyCommon, fail, int, num, obj, ok, opts, reserveEntities, resolveTargets, str, vec, type Handler, type RunCounters, type ToolContext } from './tools';
+import { applyCommon, fail, int, num, obj, ok, opts, reserveEntities, resolveTargets, str, vec, ToolError, type Handler, type RunCounters, type ToolContext, type ToolOutcome } from './tools';
 import { color, oneOf } from './validate';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -175,8 +175,12 @@ export function partEntity(part: Part, origin: Vec3, yaw: number): EntitySpec {
   return e;
 }
 
+/** Aufträge, in denen gerade ein Rezept über layout läuft (Schutz vor Rezepten, die sich selbst aufrufen). */
+const recipeRuns = new WeakSet<RunCounters>();
 /** Kopien solcher Gruppen (place mit source): Ausrichtung bleibt erkennbar, `replace` lässt sie stehen. */
 const LAYOUT_COPY = 'layoutkopie';
+/** Möbel aus den festen Vorlagen und ihre Kopien; Bibliotheks-Bausteine (`layout.<Zone>.bib_…`) gehören nicht dazu. */
+const TEMPLATE_GROUP = /^(layout\.[^.]+\._|layoutkopie_)/;
 /** Kennung der Gruppen, die layout in einer Zone angelegt hat (für `replace`). */
 const layoutPrefix = (zone: SiteZone) => `layout.${zone.id}.`;
 
@@ -319,7 +323,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
     } else if (what[0] === 'source') {
       const { targets, isGroup } = resolveTargets(ctx, input.source);
       name = (isGroup ? targets[0].groupName : targets[0].name) ?? 'Kopie';
-      const fromLayout = isGroup && /^layout/.test(targets[0].group ?? '');
+      const fromLayout = isGroup && TEMPLATE_GROUP.test(targets[0].group ?? '');
       const group = isGroup ? newEntityId(fromLayout ? LAYOUT_COPY : 'grp') : undefined;
       list = targets.map((e) => {
         const { meta: _meta, group: _group, groupName, ...rest } = structuredClone(e);
@@ -381,6 +385,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
 
     if (special?.[1].toLowerCase() === 'recipe') {
       if (input.options !== undefined) fail('options wirken nur mit den festen Vorlagen.');
+      if (recipeRuns.has(counters)) fail('Ein Rezept, das über layout läuft, darf nicht selbst layout mit recipe: aufrufen.');
       const recipe = getRecipe({ store: ctx.store, bus: ctx.bus }, special[2].trim()) ?? fail(`Kein Rezept „${special[2].slice(0, 40)}“. recipe_list zeigt die vorhandenen.`);
       const { min, max } = polygonBounds(zone.polygon);
       const center = roomCenter(zone.polygon);
@@ -390,10 +395,23 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
       if (missing.length > 0) fail(`Das Rezept braucht Werte, die der Raum nicht liefert: ${missing.join(', ')}. Nimm recipe_run mit eigenen args.`);
       await removeOld(ctx, counters, old, zone);
       const run = getHandler('recipe_run') ?? fail('Rezepte sind nicht verfügbar.');
-      const out = await run({ recipe: recipe.id, args }, ctx, counters);
-      // Schlägt das Rezept fehl, kommt die alte Einrichtung zurück, damit der Raum nicht leer bleibt.
-      if (!out.ok) for (const id of old) ctx.store.getState().addEntity(entities[id], opts);
-      const swapped = old.length === 0 ? '' : out.ok ? ` Vorher ${old.length} alte Teile entfernt.` : ` Die bisherige Einrichtung (${old.length} Teile) ist wiederhergestellt.`;
+      const start = new Set(ctx.store.getState().order);
+      let out: ToolOutcome;
+      recipeRuns.add(counters);
+      try {
+        out = await run({ recipe: recipe.id, args }, ctx, counters);
+      } catch (error) {
+        if (!(error instanceof ToolError)) throw error;
+        out = { ok: false, content: error.message, summary: `Rezept „${recipe.name}“ fehlgeschlagen`, mutated: false };
+      } finally {
+        recipeRuns.delete(counters);
+      }
+      // Schlägt das Rezept beim Ersetzen fehl: angefangene Teile weg, alte Einrichtung zurück.
+      if (!out.ok && old.length > 0) {
+        for (const id of [...ctx.store.getState().order]) if (!start.has(id)) ctx.store.getState().removeEntity(id, opts);
+        for (const id of old) ctx.store.getState().addEntity(entities[id], opts);
+      }
+      const swapped = old.length === 0 ? '' : out.ok ? ` Vorher ${old.length} alte Teile entfernt.` : ` Die bisherige Einrichtung (${old.length} Teile) ist wiederhergestellt, die angefangenen Teile sind entfernt.`;
       return { ...out, mutated: out.mutated || old.length > 0, content: `Raum „${zone.name}“ mit ${JSON.stringify(args)}: ${out.content}${swapped}${kept}` };
     }
 
@@ -404,7 +422,7 @@ export const layoutHandlers: Record<string, Handler> = registerHandlers({
       await removeOld(ctx, counters, old, zone);
       const [x, z] = roomCenter(zone.polygon);
       const done = settle(instantiateItem(item.entities, [0, 0, 0], 0, item.name), { x, z, yaw: 0, back: false }, level.floorY);
-      const group = newEntityId(layoutPrefix(zone));
+      const group = newEntityId(`${layoutPrefix(zone)}bib`);
       const made = done.entities.map((e) => ({ ...e, group, groupName: item.name }));
       for (const e of made) ctx.store.getState().addEntity(e, opts);
       counters.newEntities += made.length;

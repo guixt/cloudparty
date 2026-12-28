@@ -154,13 +154,20 @@ describe('layout', () => {
     expect(t.all()[0].transform).toMatchObject({ pos: [12, FLOOR, 22.75], scale: [4, 0.2, 5.5] });
     expect((await t.run('layout', { zone: 'z1', template: 'recipe:Fehlt' })).ok).toBe(false);
     // Fehlgeschlagenes Rezept: die alte Einrichtung bleibt erhalten
-    await t.run('recipe_save', { name: 'Kaputt', description: 'd', steps: [{ tool: 'update_entity', input: { id: 'gibtsnicht', name: 'x' } }] });
+    await t.run('recipe_save', { name: 'Kaputt', description: 'd', steps: [{ tool: 'add_entity', input: { ref: 'EntitySpec.box', position: [0, 0, 0] } }, { tool: 'update_entity', input: { id: 'gibtsnicht', name: 'x' } }] });
     await t.run('layout', { zone: 'z2', template: 'bad' });
     const before = t.all().map((e) => e.id).sort();
     const broken = await t.run('layout', { zone: 'z2', template: 'recipe:Kaputt', replace: true });
     expect(broken.ok).toBe(false);
     expect(broken.content).toContain('wiederhergestellt');
     expect(t.all().map((e) => e.id).sort()).toEqual(before);
+  });
+  it('bricht ein Rezept ab, das sich über layout selbst aufruft', async () => {
+    const t = setup();
+    await t.run('recipe_save', { name: 'Kreis', description: 'd', steps: [{ tool: 'layout', input: { zone: 'z1', template: 'recipe:Kreis' } }] });
+    const r = await t.run('layout', { zone: 'z1', template: 'recipe:Kreis' });
+    expect(r.ok).toBe(false);
+    expect(t.counters.toolCalls).toBe(1);
   });
   it('setzt einen Bibliotheks-Baustein nach Namen in die Raummitte', async () => {
     const t = setup();
