@@ -75,18 +75,18 @@ export function canInstance(entity: EntitySpec): boolean {
 export const FLICKER_MS = 1000;
 export const FLICKER_COUNT = 4;
 
-/** Feinheit runder Grundformen: 0 = voll, 1 = mittel, 2 = grob. */
-export type Detail = 0 | 1 | 2;
+/** Feinheit runder Grundformen: 0 = voll, 1 = fein, 2 = mittel, 3 = grob. */
+export type Detail = 0 | 1 | 2 | 3;
 /** Kleine Kugeln, Zylinder und Kegel (Blätter, Lämpchen, Stäbe) brauchen kein feines Netz; eine volle Kugel hat 4600 Dreiecke. */
 export function detailOf(entity: Pick<EntitySpec, 'ref' | 'transform'>): Detail {
   const [x, y, z] = entity.transform.scale.map(Math.abs);
   if (entity.ref === 'EntitySpec.sphere') {
     const [, mid, max] = [x, y, z].sort((a, b) => a - b);
-    return max >= 0.6 ? 0 : mid < 0.18 ? 2 : 1;
+    return max >= 2.6 ? 0 : max >= 0.6 ? 1 : mid < 0.18 ? 3 : 2;
   }
   if (entity.ref === 'EntitySpec.cylinder' || entity.ref === 'EntitySpec.cone') {
     const d = Math.max(x, z);
-    return d >= 0.25 ? 0 : d < 0.06 ? 2 : 1;
+    return d >= 0.25 ? 0 : d < 0.06 ? 3 : 2;
   }
   return 0;
 }

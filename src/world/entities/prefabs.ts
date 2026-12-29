@@ -160,7 +160,7 @@ function primitive(make: (ctx: GameContext, detail: Detail) => Mesh, color: stri
 
 const solid = { mode: 'static' } as const;
 /** Ecken von Zylinder und Kegel je Feinheit (siehe detailOf). */
-const ROUND_SIDES = [40, 16, 8] as const;
+const ROUND_SIDES = [40, 24, 16, 8] as const;
 
 const BUILTIN: PrefabDef[] = [
   {
@@ -181,7 +181,7 @@ const BUILTIN: PrefabDef[] = [
     groundOffset: 0.5,
     stateKeys: [],
     defaults: { material: { color: '#e25a5a' }, physics: solid },
-    ...primitive((c, d) => CreateSphere('sphere', { diameter: 1, segments: [32, 12, 4][d] }, c.scene), '#e25a5a'),
+    ...primitive((c, d) => CreateSphere('sphere', { diameter: 1, segments: [32, 18, 12, 4][d] }, c.scene), '#e25a5a'),
   },
   {
     ref: 'EntitySpec.cylinder',
