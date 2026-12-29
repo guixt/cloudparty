@@ -5,6 +5,7 @@ import '@babylonjs/core/Culling/ray';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import { describe, expect, it } from 'vitest';
+import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
 import { createGodRays } from './godrays';
 import { FULL_TRANSIENT_CAMERA_PREFIX, TRANSIENT_CAMERA_PREFIX } from './transient';
 
@@ -31,6 +32,11 @@ function setup() {
 }
 
 describe('Sonnenstrahlen in Aufnahmen', () => {
+  it('die Aufhellung wächst mit der Stärke, statt beim Zuschalten zu springen', () => {
+    const shader = ShaderStore.ShadersStore.volumetricLightScatteringPixelShader;
+    expect(shader).not.toContain('1.5-0.4'); // schlägt an, wenn Babylon den Shader ändert
+    expect(shader).toContain('realColor*(1.0+0.1*min(1.0,exposure/0.32))');
+  });
   it('die Voll-Aufnahmekamera bekommt eine eigene Instanz, die der Spielkamera bleibt', () => {
     const t = setup();
     const main = t.cam('main');

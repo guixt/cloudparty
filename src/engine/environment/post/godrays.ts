@@ -5,6 +5,7 @@
  */
 import type { Camera } from '@babylonjs/core/Cameras/camera';
 import { Constants } from '@babylonjs/core/Engines/constants';
+import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
@@ -18,6 +19,16 @@ import { isBareCamera, isTransientCamera } from './transient';
 
 const BASE_EXPOSURE = 0.32;
 const DISC_DISTANCE = 380;
+
+/**
+ * Babylons Shader hellt das ganze Bild fest um 10 % auf, auch bei Strahlen der Stärke 0. Beim Zu- und Abschalten (Blick zur
+ * Sonne) sprang dadurch die Helligkeit. Hier wächst die Aufhellung mit der Stärke mit.
+ */
+export function smoothSceneGain(shader: string): string {
+  return shader.replace('(1.5-0.4)', `(1.0+0.1*min(1.0,exposure/${BASE_EXPOSURE}))`);
+}
+const SHADER = 'volumetricLightScatteringPixelShader';
+ShaderStore.ShadersStore[SHADER] = smoothSceneGain(ShaderStore.ShadersStore[SHADER]);
 
 export interface GodRays {
   setEnabled(on: boolean): void;
