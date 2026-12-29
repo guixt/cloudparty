@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntitySpec, Transform } from '../../../shared/types';
 import { EventBus } from '../../core/events';
 import type { GameContext } from '../../core/context';
-import { MotionManager, motionPose } from './motion';
+import { buildWalk } from '../../../shared/sound';
+import { MotionManager, carryAlong, motionPose } from './motion';
 import { SoundPlayer } from './player';
 import { gainCurve } from './soundtrack';
 import { setMuted } from './ui';
@@ -93,6 +94,20 @@ describe('Bewegung', () => {
     expect(pos.asArray().map((n) => +n.toFixed(4))).toEqual([0, 1, 3]);
     motionPose({ ...T, rot: [0, Math.SQRT1_2, 0, Math.SQRT1_2] }, { slide: [0, 0, 1], period: 1, phase: 0 }, 1, pos, rot);
     expect(pos.asArray().map((n) => +n.toFixed(4))).toEqual([2, 2, 3]);
+  });
+  it('nimmt Teile auf dem Rundweg mit, sodass die Figur zusammenbleibt', () => {
+    const path: [number, number, number][] = [[0, 0, 0], [5, 0, 5], [0, 0, 10], [-5, 0, 5]];
+    const walk = buildWalk(path); // beginnt mit Blick nach +x
+    const at = (p: [number, number, number], d: number) => {
+      const pos = new Vector3(...p);
+      const rot = new Quaternion();
+      carryAlong(walk, d, pos, rot);
+      return { pos, rot };
+    };
+    expect(at([0.5, 1, 0], 0).pos.asArray()).toEqual([0.5, 1, 0]);
+    const half = at([0.5, 1, 0], walk.length / 2); // gegenüber blickt sie nach −x
+    expect(half.pos.asArray().map((n) => +n.toFixed(2) + 0)).toEqual([-0.5, 1, 10]);
+    expect(Math.abs(half.rot.y)).toBeCloseTo(1);
   });
   it('bewegt nur im Spielmodus und kehrt sonst in die Ruhelage zurück', () => {
     const e: EntitySpec = { id: 'a', ref: 'EntitySpec.box', transform: T, state: { motion: { slide: [0, 1, 0], period: 4, sound: 'Musik' } } };

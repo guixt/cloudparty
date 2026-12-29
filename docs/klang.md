@@ -19,6 +19,8 @@ Jedes Objekt schwingt mit `state.motion` um seine Lage (Inspektor, „Zustand“
 ```
 
 - `axis`, `angle` (Grad) und `pivot` (Meter ab Mitte) drehen, `slide` (Meter) schiebt; alles im eigenen Bezugssystem des Objekts.
+- `spin` (Grad je Sekunde) dreht dauernd um `axis` und `pivot`, z. B. ein Karussell.
+- `path` (3 bis 64 Punkte `[x, y, z]` in Weltkoordinaten) und `speed` (m/s) führen das Objekt auf einem geschlossenen, weichen Rundweg. In Ruhe steht es am ersten Punkt und blickt vom letzten zum zweiten Punkt. Schwingungen kommen dazu, so gehen die Beine beim Laufen. Alle Teile einer Figur bekommen denselben Weg.
 - `period` = Sekunden je Schwingung, `phase` = Versatz 0 bis 1.
 - `sound` = Name oder id eines Klangs: Die Bewegung folgt dessen Abspielzeit und ruht, wenn er aus ist.
 - `active` = Abschnitte in Sekunden, in denen sich etwas bewegt. `hits` = statt zu schwingen zu diesen Zeitpunkten einmal ausschlagen (Pauke).

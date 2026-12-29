@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { motionValue, normalizeMotion, normalizeSound, soundGain, soundPosition } from './sound';
+import { buildWalk, motionValue, normalizeMotion, normalizeSound, soundGain, soundPosition } from './sound';
 
 describe('Klang', () => {
   it('begrenzt Werte und nimmt nur Tondateien oder Webadressen', () => {
@@ -40,5 +40,27 @@ describe('Bewegung im Takt', () => {
     const m = normalizeMotion({ axis: [1, 0, 0], angle: 30, hits: [4, 2] })!;
     expect([motionValue(m, 2), motionValue(m, 4), motionValue(m, 3)]).toEqual([1, 1, 0]);
     expect(motionValue(m, 1.92)).toBeGreaterThan(0);
+  });
+});
+
+describe('Rundweg', () => {
+  it('läuft gleichmäßig, geschlossen und ohne Sprung in Ort und Richtung', () => {
+    const path = Array.from({ length: 16 }, (_, i) => [10 * Math.sin((i * Math.PI) / 8), 0, 10 * Math.cos((i * Math.PI) / 8)] as [number, number, number]);
+    const w = buildWalk(path);
+    expect(w.length).toBeCloseTo(2 * Math.PI * 10, 0);
+    expect(w.at(0).pos).toEqual(path[0]);
+    expect(w.at(0).yaw).toBeCloseTo(90);
+    for (let s = 0; s < 2 * w.length; s += 0.25) {
+      const [a, b] = [w.at(s), w.at(s + 0.25)];
+      expect(Math.hypot(b.pos[0] - a.pos[0], b.pos[2] - a.pos[2])).toBeCloseTo(0.25, 1);
+      const turn = ((b.yaw - a.yaw + 540) % 360) - 180;
+      expect(turn).toBeGreaterThan(0);
+      expect(turn).toBeLessThan(4);
+    }
+  });
+  it('nimmt Wege ab drei Punkten und Drehungen auch ohne Winkel', () => {
+    expect(normalizeMotion({ path: [[0, 0, 0], [1, 0, 0]] })).toBeNull();
+    expect(normalizeMotion({ path: [[0, 0, 0], [1, 0, 0], [0, 0, 1]], speed: 2 })).toMatchObject({ speed: 2 });
+    expect(normalizeMotion({ axis: [0, 1, 0], spin: 30 })).toMatchObject({ spin: 30 });
   });
 });

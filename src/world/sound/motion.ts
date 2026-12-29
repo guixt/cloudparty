@@ -3,7 +3,7 @@
  * Teile still, damit Griffe und Maße stimmen; während einer Kamerafahrt oder eines Exports bewegen sie sich auch dort.
  */
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
-import { motionValue, normalizeMotion, type MotionSpec } from '../../../shared/sound';
+import { buildWalk, motionValue, normalizeMotion, type MotionSpec, type Walk } from '../../../shared/sound';
 import type { EntitySpec, Transform } from '../../../shared/types';
 import { gameClock } from '../../core/clock';
 import type { GameContext } from '../../core/context';
@@ -15,13 +15,39 @@ const offset = new Vector3();
 const pivot = new Vector3();
 const swung = new Vector3();
 
-/** Lage beim Ausschlag `v` (−1..1). */
-export function motionPose(t: Transform, m: MotionSpec, v: number, pos: Vector3, rot: Quaternion): void {
+const carry = new Quaternion();
+const start = new Vector3();
+
+/** Viele Teile einer Figur teilen sich einen Weg. */
+const walks = new Map<string, Walk>();
+function walkOf(path: NonNullable<MotionSpec['path']>): Walk {
+  const key = JSON.stringify(path);
+  let walk = walks.get(key);
+  if (!walk) {
+    if (walks.size > 500) walks.clear();
+    walks.set(key, (walk = buildWalk(path)));
+  }
+  return walk;
+}
+
+/** Trägt die Lage auf dem Rundweg mit: Ruhelage = Anfang des Weges. */
+export function carryAlong(walk: Walk, distance: number, pos: Vector3, rot: Quaternion): void {
+  const from = walk.at(0);
+  const to = walk.at(distance);
+  Quaternion.RotationAxisToRef(Vector3.UpReadOnly as Vector3, ((to.yaw - from.yaw) * Math.PI) / 180, carry);
+  start.set(...from.pos);
+  pos.subtractInPlace(start).rotateByQuaternionToRef(carry, pos);
+  pos.addInPlaceFromFloats(...to.pos);
+  carry.multiplyToRef(rot, rot);
+}
+
+/** Lage beim Ausschlag `v` (−1..1), `turned` = Grad aus `spin`. */
+export function motionPose(t: Transform, m: MotionSpec, v: number, pos: Vector3, rot: Quaternion, turned = 0): void {
   rest.set(...t.rot);
   offset.setAll(0);
   if (m.slide) offset.set(m.slide[0] * v, m.slide[1] * v, m.slide[2] * v);
-  if (m.axis && m.angle) {
-    Quaternion.RotationAxisToRef(axis.set(...m.axis).normalize(), (m.angle * v * Math.PI) / 180, turn);
+  if (m.axis) {
+    Quaternion.RotationAxisToRef(axis.set(...m.axis).normalize(), (((m.angle ?? 0) * v + turned) * Math.PI) / 180, turn);
     if (m.pivot) {
       pivot.set(...m.pivot);
       pivot.rotateByQuaternionToRef(turn, swung);
@@ -34,7 +60,7 @@ export function motionPose(t: Transform, m: MotionSpec, v: number, pos: Vector3,
 }
 
 export class MotionManager {
-  private readonly specs = new Map<string, MotionSpec>();
+  private readonly specs = new Map<string, { m: MotionSpec; walk: Walk | null }>();
   /** Objekte, die gerade nicht in Ruhelage gezeichnet sind. */
   private readonly moved = new Set<string>();
   private readonly disposers: (() => void)[] = [];
@@ -67,9 +93,9 @@ export class MotionManager {
   }
   private put(entity: EntitySpec): void {
     const spec = entity.state?.motion ? normalizeMotion(entity.state.motion) : null;
-    if (spec) this.specs.set(entity.id, spec);
+    if (spec) this.specs.set(entity.id, { m: spec, walk: spec.path ? walkOf(spec.path) : null });
     else {
-      if (this.moved.has(entity.id)) this.pose(entity.id, null, 0);
+      if (this.moved.has(entity.id)) this.pose(entity.id);
       this.forget(entity.id);
     }
   }
@@ -80,13 +106,16 @@ export class MotionManager {
     for (const id of order) if (entities[id]?.state?.motion) this.put(entities[id]);
   }
 
-  private pose(id: string, m: MotionSpec | null, v: number): void {
+  /** Ohne `m` zurück in die Ruhelage. */
+  private pose(id: string, m?: MotionSpec, v = 0, time = 0, walk: Walk | null = null): void {
     const entity = this.ctx.store.getState().entities[id];
     const node = this.ctx.entityNodes.get(id);
     if (!entity || !node) return;
     node.rotationQuaternion ??= new Quaternion();
-    if (m) motionPose(entity.transform, m, v, node.position, node.rotationQuaternion);
-    else {
+    if (m) {
+      motionPose(entity.transform, m, v, node.position, node.rotationQuaternion, m.spin ? (m.spin * time) % 360 : 0);
+      if (walk) carryAlong(walk, (m.speed ?? 0) * time, node.position, node.rotationQuaternion);
+    } else {
       node.position.set(...entity.transform.pos);
       node.rotationQuaternion.set(...entity.transform.rot);
     }
@@ -96,23 +125,23 @@ export class MotionManager {
     if (this.specs.size === 0) return;
     const active = this.ctx.store.getState().mode === 'play' || gameClock.isHeld || this.touring();
     if (!active) {
-      for (const id of this.moved) this.pose(id, null, 0);
+      for (const id of this.moved) this.pose(id);
       this.moved.clear();
       return;
     }
     const free = gameClock.now() / 1000;
     const times = new Map<string, number | null>();
-    for (const [id, m] of this.specs) {
+    for (const [id, { m, walk }] of this.specs) {
       let time: number | null = free;
       if (m.sound) {
         if (!times.has(m.sound)) times.set(m.sound, this.soundTime(m.sound));
         time = times.get(m.sound)!;
       }
       const v = motionValue(m, time);
-      if (v === 0) {
-        if (this.moved.delete(id)) this.pose(id, null, 0);
+      if (v === 0 && (time === null || (!walk && !m.spin))) {
+        if (this.moved.delete(id)) this.pose(id);
       } else {
-        this.pose(id, m, v);
+        this.pose(id, m, v, time ?? 0, walk);
         this.moved.add(id);
       }
     }
