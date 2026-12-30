@@ -10,6 +10,7 @@ import { runtime as buildRuntime } from '../../build/runtime';
 import type { AskClaude, AssistantApi } from '../api';
 import { streamMessage } from './client';
 import { createAssistant } from './loop';
+import { scriptAi, scriptAiWorldKey } from '../script/service';
 import { attachScriptLog } from './scriptTestTools';
 import { estimateTokens, tooLongError } from './budget';
 import { outputLimitNote } from './prompt';
@@ -17,6 +18,7 @@ import { getTokenLimits, hasApiKey } from './settings';
 
 let assistant: AssistantApi | null = null;
 let detachScriptLog: (() => void) | null = null;
+let detachWorld: (() => void) | null = null;
 
 export function getAssistant(): AssistantApi | null {
   return assistant;
@@ -47,6 +49,19 @@ const mod: GameModule = {
   id: 'ai-core',
   init(ctx) {
     detachScriptLog = attachScriptLog(ctx.bus);
+    const world = () => scriptAi.setWorld(scriptAiWorldKey(ctx.config.serverUrl, ctx.store.getState().world.metadata.id));
+    world();
+    // metadata.id kann nach dem Laden noch gesetzt werden, ohne dass die Welt neu geladen wird
+    let last = ctx.store.getState().world.metadata.id;
+    const offs = [
+      ctx.bus.on('world.loaded', world),
+      ctx.store.subscribe((s) => {
+        if (s.world.metadata.id === last) return;
+        last = s.world.metadata.id;
+        world();
+      }),
+    ];
+    detachWorld = () => offs.forEach((off) => off());
     assistant = createAssistant({
       store: ctx.store,
       bus: ctx.bus,
@@ -61,6 +76,8 @@ const mod: GameModule = {
   dispose() {
     detachScriptLog?.();
     detachScriptLog = null;
+    detachWorld?.();
+    detachWorld = null;
     assistant = null;
     delete (globalThis as { __cloudpartyAi?: AssistantApi }).__cloudpartyAi;
   },

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { EventBus } from '../../core/events';
 import { createWorldStore } from '../../core/store';
+import { scriptAi } from '../script/service';
 import { attachScriptLog, describeChanges } from './scriptTestTools';
 import { executeTool, type RunCounters, type ToolContext } from './tools';
 
@@ -100,5 +101,17 @@ describe('describeChanges', () => {
   it('nennt nur Unterschiede', () => {
     const base = { id: 'x', ref: 'EntitySpec.box', transform: { pos: [0, 0, 0], rot: [0, 0, 0, 1], scale: [1, 1, 1] } } as never;
     expect(describeChanges(base, base)).toEqual([]);
+  });
+
+  it('beantwortet KI-Fragen mit Testantworten und meldet sie', async () => {
+    const t = setup();
+    t.bus.on('script.test.dispatch', ({ args }) => {
+      const id = (args[1] as { id: string }).id;
+      void scriptAi.ask({ role: 'Lampe', question: String(args[0]), context: '', history: [], actions: [{ name: 'hell', description: '' }], avatarId: id }, new AbortController().signal);
+    });
+    const r = await t.run('script_test', { id: 'door', event: 'onChat', text: 'Mach hell', wait_ms: 200, ai_answers: [{ text: 'Gern', action: 'explodieren' }] });
+    expect(parse(r.content).ki_fragen).toMatchObject([{ frage: 'Mach hell', rolle: 'Lampe', aktionen: ['hell'], testantwort: { ok: true, text: 'Gern', action: null }, abgelehnte_aktion: 'explodieren' }]);
+    expect(scriptAi.testing()).toBe(false);
+    expect((await t.run('script_test', { id: 'door', ai_answers: [{ error: 'quatsch' }] })).ok).toBe(false);
   });
 });

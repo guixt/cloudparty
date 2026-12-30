@@ -58,7 +58,7 @@ describe('ConsoleStore', () => {
 describe('Referenz und Autovervollständigung', () => {
   it('deckt die gesamte API ab', () => {
     const ref = buildReference();
-    expect(ref.filter((r) => r.kind === 'event')).toHaveLength(8);
+    expect(ref.filter((r) => r.kind === 'event')).toHaveLength(9);
     expect(ref.find((r) => r.name === 'getPosition')!.insert).toBe('self.getPosition()');
     expect(ref.find((r) => r.name === 'setTimeout')!.insert).toBe('setTimeout(fn, ms)');
     expect(ref.find((r) => r.name === 'onClick')!.insert).toContain('function onClick(avatar) {');

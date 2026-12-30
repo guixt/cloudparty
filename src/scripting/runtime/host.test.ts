@@ -4,7 +4,8 @@ import type { EntitySpec } from '../../../shared/types';
 import { EventBus, type GameEvents } from '../../core/events';
 import { createWorldStore } from '../../core/store';
 import { compactToGraph } from '../../../shared/graphCompact';
-import { ScriptHost, TIMEOUT_MESSAGE, type WorkerLike } from './host';
+import type { ScriptAiAnswer, ScriptAiRequest } from '../../../shared/scriptAi';
+import { ScriptHost, TIMEOUT_MESSAGE, type ScriptAiPort, type WorkerLike } from './host';
 
 class FakeWorker implements WorkerLike {
   sent: any[] = [];
@@ -39,13 +40,14 @@ const entity = (id: string, source: string, extra: Partial<EntitySpec> = {}): En
   ...extra,
 });
 
-function setup() {
+function setup(ai?: ScriptAiPort) {
   const bus = new EventBus();
   const store = createWorldStore(bus);
   store.getState().loadWorld({ ...store.getState().toWorldSpec(), entities: [] });
   const workers: FakeWorker[] = [];
   const host = new ScriptHost(
     {
+      ai,
       store,
       bus,
       localAvatarId: () => 'me',
@@ -340,5 +342,69 @@ describe('ScriptHost: Weltsicht, Spawn, Test-Ereignisse', () => {
     workers[0].boot(['onClick']);
     for (let i = 0; i < 40; i++) workers[0].emit({ type: 'cmd', cmd: { c: 'group', name: 'Rad', op: 'move', v: [1, 0, 0], seconds: 0, ease: 'inOut' } });
     expect(store.getState().entities.m1.transform.pos[0]).toBe(30);
+  });
+});
+
+describe('ScriptHost: KI', () => {
+  const ask = (id: number, extra = {}) => ({ type: 'cmd', cmd: { c: 'askAi', id, req: { role: 'Wächter', question: 'Hallo?', avatarId: 'me', ...extra } } });
+  function aiSetup(testing = false) {
+    const open: { req: ScriptAiRequest; signal: AbortSignal; answer(a: ScriptAiAnswer): void }[] = [];
+    const users: number[] = [];
+    const port: ScriptAiPort = { ask: (req, signal) => new Promise((answer) => open.push({ req, signal, answer })), testing: () => testing, setUsers: (n) => users.push(n) };
+    const t = setup(port);
+    t.add(entity('a', 'function onAi(){} function f(){ world.askAi({}) }'));
+    t.workers[0].boot(['onAi']);
+    return { ...t, open, users, results: () => t.workers[0].events('onAi').map((e) => e.args[0]) };
+  }
+
+  it('stellt die Antwort als onAi zu; eine Frage zugleich, mit Mindestabstand', async () => {
+    const t = aiSetup();
+    t.workers[0].emit(ask(1));
+    t.workers[0].emit(ask(2));
+    expect(t.open).toHaveLength(1);
+    expect(t.results()).toMatchObject([{ id: 2, ok: false, reason: 'busy' }]);
+    t.open[0].answer({ ok: true, text: 'Halt!', action: null });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.results()[1]).toEqual({ ok: true, text: 'Halt!', action: null, id: 1, question: 'Hallo?', avatarId: 'me' });
+    for (const e of t.workers[0].events()) t.workers[0].emit({ type: 'done', seq: e.seq });
+    t.workers[0].emit(ask(3));
+    expect(t.results()[2]).toMatchObject({ reason: 'busy' });
+    t.workers[0].emit({ type: 'done', seq: 3 });
+    await vi.advanceTimersByTimeAsync(3000);
+    t.workers[0].emit(ask(4));
+    expect(t.open).toHaveLength(2);
+    expect(t.host.getStatus('a')).toBe('running');
+  });
+  it('fragt nur im Browser der fragenden Person, der Test-Avatar nur im Test', () => {
+    const t = aiSetup();
+    t.workers[0].emit(ask(1, { avatarId: 'jemand-anders' }));
+    t.workers[0].emit(ask(2, { avatarId: 'test-avatar' }));
+    expect(t.open).toHaveLength(0);
+    expect(t.results()).toEqual([]);
+    const test = aiSetup(true);
+    test.workers[0].emit(ask(1, { avatarId: 'test-avatar' }));
+    expect(test.open).toHaveLength(1);
+  });
+  it('bricht beim Ende ab, stellt danach nichts mehr zu und zählt die Nutzer', async () => {
+    const t = aiSetup();
+    expect(t.users).toEqual([1]);
+    t.workers[0].emit(ask(1));
+    t.store.getState().setMode('build');
+    expect(t.open[0].signal.aborted).toBe(true);
+    expect(t.users).toEqual([1, 0]);
+    t.open[0].answer({ ok: true, text: 'zu spät', action: null });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.results()).toEqual([]);
+  });
+  it('prüft Anfragen des Workers selbst und fragt nicht ohne onAi', () => {
+    const t = aiSetup();
+    t.workers[0].emit(ask(1, { role: '' }));
+    expect(t.open).toHaveLength(0);
+    expect(t.log.some((l) => /role ist leer/.test(l.payload.message ?? ''))).toBe(true);
+    t.add(entity('b', 'world.askAi'));
+    t.workers[1].boot([]);
+    t.workers[1].emit(ask(1));
+    expect(t.open).toHaveLength(0);
+    expect(t.log.some((l) => /fehlt function onAi/.test(l.payload.message ?? ''))).toBe(true);
   });
 });

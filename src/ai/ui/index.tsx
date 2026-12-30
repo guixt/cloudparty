@@ -15,6 +15,7 @@ import { getAssistant } from '../core';
 import { lazyWindow } from '../../ui/lazy';
 import type { AssistantPanel, AssistantWindow } from './panel';
 import { aiStore, aiWindow, createController, setActiveController, setOpen } from './state';
+import { ScriptAiBadge, ScriptAiConsentCard } from '../script/ScriptAi';
 import './ui.css';
 
 type WindowProps = Omit<ComponentProps<typeof AssistantWindow>, 'children'> & ComponentProps<typeof AssistantPanel>;
@@ -108,6 +109,8 @@ const mod: GameModule = {
   init(ctx) {
     cleanups.push(
       ctx.ui.register({ id: 'ai-toggle', slot: 'toolbar', order: 25, component: ToggleButton }),
+      ctx.ui.register({ id: 'script-ai-badge', slot: 'top-right', order: 20, component: ScriptAiBadge }),
+      ctx.ui.register({ id: 'script-ai-card', slot: 'overlay', order: 55, component: ScriptAiConsentCard }),
       ctx.ui.register({ id: 'ai-window', slot: 'overlay', order: 60, component: Overlay }),
     );
     const onKey = (e: KeyboardEvent) => {

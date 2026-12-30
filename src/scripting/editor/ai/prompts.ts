@@ -29,6 +29,7 @@ function apiSection(): string {
 const RULES = `Regeln:
 - Das Skript läuft in einem isolierten Web Worker: kein DOM, kein Netzwerk (kein fetch, XMLHttpRequest, WebSocket, import, eval, new Function, importScripts). Verfügbar sind nur \`self\`, \`world\`, \`log\`/\`console.log\` und Timer (setTimeout, setInterval, clearTimeout, clearInterval).
 - Ein einzelner Ereignisaufruf darf höchstens ${SCRIPT_EVENT_TIMEOUT_MS} ms dauern. Keine Endlosschleifen, nutze onTick oder Timer.
+- world.askAi kostet den Nutzer je Frage Geld: nur nach Anrede, Klick oder Nähe fragen, nie in onTick oder auf jede Chatzeile. avatarId ist die avatar.id aus dem Ereignis. Die Antwort kommt in onAi; behandle dort auch !result.ok.
 - Verwende ausschließlich die oben dokumentierten Namen. Erfinde keine Funktionen.
 - Das Skript darf höchstens ${AI_LIMITS.maxScriptBytes} Zeichen lang sein. Kommentare im Code auf Deutsch, kurz.`;
 

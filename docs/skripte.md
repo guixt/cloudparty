@@ -10,4 +10,4 @@ Skript-Laufzeit und Skript-API (`script_test` für die KI).
 - **Erzeugen:** `world.spawn(ref, { x, y, z, scale, color, name, physics, mass, lifetime })` für Würfel, Kugel, Zylinder, Kegel, Ring, Platte und Klemmbaustein (höchstens 100 je Skript, 300 insgesamt, 20 pro Sekunde); `world.destroy(id)` nur für selbst erzeugte Objekte. Erzeugte Objekte verschwinden beim Verlassen des Spielmodus.
 - **KI testet ihre Skripte:** `script_test` schaltet kurz in den Spielmodus, löst ein Ereignis aus (onClick, onTouch, Trigger, onChat, onMessage oder nur Warten), wartet und meldet Status, `log()`-Ausgaben, Fehler mit Zeilennummer, Chat-Ausgaben, gesendete Nachrichten, erzeugte und geänderte Objekte (vorher → nachher) und setzt danach alles zurück; `script_log` liest Status und Protokoll. Höchstens 6 Tests je Auftrag.
 - **Grenzen:** Bewegte Objekte mit statischer Physik springen für die Physik sofort ans Ziel (kein „Mitnehmen“ von Avataren auf bewegten Plattformen). Andere Spieler im Netz sehen das Ziel, nicht den Verlauf der Bewegung.
-
+- **KI fragen:** `world.askAi({ role, question, avatarId, … })`, Antwort in `onAi(result)`; alles dazu in `docs/skript-ki.md`.

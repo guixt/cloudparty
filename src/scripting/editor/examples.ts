@@ -204,4 +204,67 @@ function onMessage(message, data, fromId) {
 }
 `,
   },
+  {
+    id: 'ki-museumsfuehrer',
+    title: 'KI-Museumsführer',
+    description: 'Beantwortet Fragen frei mit der KI, wenn eine Chatzeile mit „Museum" beginnt, und kann das Licht einschalten.',
+    source: `// KI-Museumsführer: schreibe im Chat z. B. "Museum, wie alt ist das Schiff?"
+// Beim ersten Mal fragt Cloudparty, ob diese Welt die KI nutzen darf.
+let verlauf = [];
+
+function onChat(text, avatar) {
+  if (!/^museum/i.test(text)) return; // jede Frage kostet, darum nur auf Anrede
+  world.askAi({
+    role: 'Du bist ein freundlicher Museumsführer. Antworte in höchstens zwei Sätzen.',
+    context: 'Die Person steht vor einem Segelschiff von 1880 mit drei Masten.',
+    question: text,
+    history: verlauf,
+    actions: [{ name: 'licht_an', description: 'Beleuchtet das Schiff, wenn jemand mehr sehen möchte' }],
+    avatarId: avatar.id,
+  });
+}
+
+function onAi(result) {
+  if (!result.ok) {
+    self.say(result.reason === 'busy' ? 'Einen Moment bitte.' : 'Ich sortiere mich noch, frag mich später.');
+    return;
+  }
+  verlauf = verlauf.concat([{ question: result.question, answer: result.text }]).slice(-4);
+  self.say(result.text);
+  if (result.action === 'licht_an') world.send('Scheinwerfer', 'an');
+}
+`,
+  },
+  {
+    id: 'ki-lampe',
+    title: 'Lampe auf Zuruf (KI)',
+    description: 'Versteht freie Sätze wie „Lampe, mach es gemütlicher" und wählt dazu eine passende Stimmung.',
+    source: `// Lampe auf Zuruf: "Lampe, ich möchte lesen" oder "Lampe, mach es gemütlicher"
+const STIMMUNG = { hell: '#ffffff', gemuetlich: '#7a4a1e', aus: '#000000' };
+
+function onChat(text, avatar) {
+  if (!/^lampe/i.test(text)) return;
+  world.askAi({
+    role: 'Du bist eine höfliche Lampe. Antworte mit einem kurzen Satz und wähle die passende Stimmung.',
+    context: { stimmung: self.getState('stimmung') || 'hell' },
+    question: text,
+    actions: [
+      { name: 'hell', description: 'Helles Licht zum Lesen und Arbeiten' },
+      { name: 'gemuetlich', description: 'Gedimmtes, warmes Licht' },
+      { name: 'aus', description: 'Licht aus' },
+    ],
+    avatarId: avatar.id,
+  });
+}
+
+function onAi(result) {
+  if (!result.ok) { self.say('Das habe ich gerade nicht verstanden.'); return; }
+  self.say(result.text);
+  if (result.action) {
+    self.setState('stimmung', result.action);
+    self.setEmissive(STIMMUNG[result.action]);
+  }
+}
+`,
+  },
 ];

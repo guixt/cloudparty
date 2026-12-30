@@ -4,6 +4,7 @@
  * und von den Unit-Tests gemeinsam genutzt (keine DOM-/Worker-Abhängigkeiten).
  */
 import { SCRIPT_EVENTS, SCRIPT_TWEEN_EASES, type ScriptEase, type ScriptEventName } from '../../../shared/scriptApi';
+import { normalizeAskAi } from '../../../shared/scriptAi';
 import type { ParticlePreset, PhysicsMode, Vec3 } from '../../../shared/types';
 import {
   COMMAND_LIMIT_PER_SEC,
@@ -220,6 +221,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 
   let view: WorldView = { objects: [], avatars: [] };
   let spawnCounter = 0;
+  let askCounter = 0;
   const selfTag = options.snapshot.id.toLowerCase().replace(/[^a-z0-9]/g, '').slice(-8) || 'x';
   let snapshot: EntitySnapshot = structuredCloneSafe(options.snapshot);
   function structuredCloneSafe(s: EntitySnapshot): EntitySnapshot {
@@ -427,6 +429,12 @@ export function createSandbox(options: SandboxOptions): Sandbox {
           ...(o.lifetime === undefined ? {} : { lifetime: n(o.lifetime, 'spawn lifetime') }),
         },
       });
+      return id;
+    },
+    askAi(request: unknown) {
+      const req = normalizeAskAi(request);
+      const id = ++askCounter;
+      post({ c: 'askAi', id, req });
       return id;
     },
     destroy: (id: string) => post({ c: 'destroy', target: textArg(id) }),

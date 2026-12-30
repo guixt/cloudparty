@@ -4,6 +4,7 @@
  */
 import { entityScriptSource, resolveEntityScript } from '../../../shared/graphCompile';
 import { SCRIPT_EVENT_TIMEOUT_MS, SCRIPT_INDEX_MAX, SCRIPT_SPAWN_LIMIT_PER_SCRIPT, SCRIPT_SPAWN_LIMIT_WORLD, SCRIPT_SPAWN_RATE_PER_SEC, SCRIPT_TICK_HZ } from '../../../shared/scriptApi';
+import { SCRIPT_AI_LIMITS, usesScriptAi, type ScriptAiAnswer, type ScriptAiRequest } from '../../../shared/scriptAi';
 import type { EntitySpec, Vec3 } from '../../../shared/types';
 import type { EventBus } from '../../core/events';
 import type { WorldStore } from '../../core/store';
@@ -31,7 +32,20 @@ export interface WorkerLike {
   onerror: ((event: { message?: string; preventDefault?: () => void }) => void) | null;
 }
 
+/** Zugang der Skripte zur KI (Umsetzung: src/ai/script). */
+export interface ScriptAiPort {
+  /** Beantwortet eine geprüfte Frage; wirft nie. `signal` bricht ab, wenn das Skript endet. */
+  ask(req: ScriptAiRequest, signal: AbortSignal): Promise<ScriptAiAnswer>;
+  /** Ein Skripttest läuft: Testantworten, kein Mindestabstand, der Test-Avatar darf fragen. */
+  testing(): boolean;
+  /** Zahl der laufenden Skripte, die die KI nutzen (für Rückfrage und Zähler). */
+  setUsers(count: number): void;
+}
+/** Avatar, unter dem script_test Ereignisse auslöst. */
+export const TEST_AVATAR_ID = 'test-avatar';
+
 export interface HostDeps {
+  ai?: ScriptAiPort;
   store: WorldStore;
   bus: EventBus;
   localAvatarId(): string;
@@ -72,6 +86,10 @@ interface Rec {
   spawnLimiter: RateLimiter;
   /** Das Skript nutzt world.find/findAll/avatars/group … und bekommt die Lesesicht der Welt. */
   wantsWorld: boolean;
+  wantsAi: boolean;
+  /** Laufende Frage an die KI und Zeitpunkt der letzten. */
+  aiPending?: AbortController;
+  aiLastAt: number;
   lastSnapshot: { transform: EntitySpec['transform']; state: EntitySpec['state']; name: EntitySpec['name'] };
 }
 
@@ -117,6 +135,7 @@ export class ScriptHost {
       localAvatarId: deps.localAvatarId,
       audio: deps.audio,
       deliver: (from, target, message, data) => this.deliver(from, target, message, data),
+      askAi: (from, id, req) => this.askAi(from, id, req),
       makeEntity: deps.makeEntity,
       spawns: {
         allow: (owner) => {
@@ -234,6 +253,7 @@ export class ScriptHost {
     for (const off of this.unsubs.splice(0)) off();
     for (const rec of [...this.recs.values()]) this.teardown(rec);
     this.recs.clear();
+    this.countAi();
     this.final.clear();
   }
 
@@ -301,9 +321,12 @@ export class ScriptHost {
       groupLimiter: new RateLimiter(30),
       spawnLimiter: new RateLimiter(SCRIPT_SPAWN_RATE_PER_SEC * HOST_SLACK),
       wantsWorld: usesWorldView(entityScriptSource(entity)?.source ?? ''),
+      wantsAi: usesScriptAi(entityScriptSource(entity)?.source ?? ''),
+      aiLastAt: -Infinity,
       lastSnapshot: { transform: entity.transform, state: entity.state, name: entity.name },
     };
     this.recs.set(id, rec);
+    this.countAi();
     this.final.delete(id);
     worker.onmessage = (event) => this.onWorkerMessage(rec, event.data);
     worker.onerror = (event) => {
@@ -320,12 +343,14 @@ export class ScriptHost {
     if (!rec) return;
     this.teardown(rec);
     this.recs.delete(id);
+    this.countAi();
     this.final.set(id, 'stopped');
     if (!silent) this.deps.bus.emit('script.status', { entityId: id, status: 'stopped' });
   }
 
   private teardown(rec: Rec): void {
     rec.dead = true;
+    rec.aiPending?.abort();
     clearTimeout(rec.deadline);
     clearTimeout(rec.bootTimer);
     clearInterval(rec.tickTimer);
@@ -342,6 +367,7 @@ export class ScriptHost {
     if (rec.dead || this.recs.get(rec.id) !== rec) return;
     this.teardown(rec);
     this.recs.delete(rec.id);
+    this.countAi();
     this.final.set(rec.id, 'error');
     this.deps.bus.emit('script.status', { entityId: rec.id, status: 'error', message });
     this.emitLog(rec.id, 'error', message);
@@ -349,6 +375,47 @@ export class ScriptHost {
 
   private emitLog(entityId: string, level: 'log' | 'error', message: string): void {
     this.deps.bus.emit('script.log', { entityId, level, message, ts: Date.now() });
+  }
+
+  // ------------------------------------------------------------ KI
+
+  private aiUsers = 0;
+  private countAi(): void {
+    let n = 0;
+    for (const rec of this.recs.values()) if (rec.wantsAi) n++;
+    if (n === this.aiUsers) return;
+    this.aiUsers = n;
+    this.deps.ai?.setUsers(n);
+  }
+
+  /**
+   * Stellt die Frage eines Skripts. Bei mehreren Spielern läuft dasselbe Skript in jedem Browser: Nur der Browser der
+   * fragenden Person schickt sie ab, die anderen schweigen. Je Skript läuft eine Anfrage, mit Mindestabstand.
+   */
+  private askAi(owner: string, id: number, req: ScriptAiRequest): void {
+    const rec = this.recs.get(owner);
+    const ai = this.deps.ai;
+    if (!rec || rec.dead) return;
+    const testing = ai?.testing() ?? false;
+    if (req.avatarId !== this.deps.localAvatarId() && !(testing && req.avatarId === TEST_AVATAR_ID)) return;
+    if (rec.phase === 'ready' && !rec.handlers.has('onAi')) {
+      this.logLimited(rec, 'error', 'askAi: Dem Skript fehlt function onAi(result), die Antwort käme nirgends an. Es wurde nichts gefragt.');
+      return;
+    }
+    const reply = (answer: ScriptAiAnswer) => this.dispatchTo(rec, 'onAi', [{ ...answer, id, question: req.question, avatarId: req.avatarId }]);
+    if (!ai) return reply({ ok: false, reason: 'off', message: 'Hier gibt es keine KI.' });
+    const wait = testing ? 0 : rec.aiLastAt + SCRIPT_AI_LIMITS.cooldownMs - Date.now();
+    if (rec.aiPending || wait > 0) return reply({ ok: false, reason: 'busy', message: rec.aiPending ? 'Die letzte Frage ist noch offen.' : `Bitte noch ${Math.ceil(wait / 1000)} s warten.` });
+    const control = new AbortController();
+    rec.aiPending = control;
+    rec.aiLastAt = Date.now();
+    void ai
+      .ask(req, control.signal)
+      .catch((): ScriptAiAnswer => ({ ok: false, reason: 'error', message: 'Die KI-Anfrage ist fehlgeschlagen.' }))
+      .then((answer) => {
+        if (rec.aiPending === control) rec.aiPending = undefined;
+        reply(answer);
+      });
   }
 
   // ------------------------------------------------------------ Watchdog
@@ -478,7 +545,11 @@ export class ScriptHost {
   /** Stellt ein Ereignis einem Skript zu (vor `ready` wird gepuffert). */
   dispatch(entityId: string, name: string, args: unknown[]): void {
     const rec = this.recs.get(entityId);
-    if (!rec || rec.dead) return;
+    if (rec) this.dispatchTo(rec, name, args);
+  }
+
+  private dispatchTo(rec: Rec, name: string, args: unknown[]): void {
+    if (rec.dead) return;
     if (rec.phase !== 'ready') {
       if (rec.queue.length < 50) rec.queue.push({ name, args });
       return;

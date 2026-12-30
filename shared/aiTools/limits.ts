@@ -45,6 +45,8 @@ export const AI_MODELS = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (Vorgänger)' },
 ] as const;
 export const DEFAULT_AI_MODEL = 'claude-sonnet-5-6';
+/** Modell für Fragen aus Skripten: kurze Antworten, darum das günstigste. */
+export const DEFAULT_SCRIPT_AI_MODEL = 'claude-haiku-5-5';
 
 /** Denktiefe (`output_config.effort`). auto = Standard des Modells, beim Planen und Prüfen „hoch“. */
 export const AI_EFFORTS = ['auto', 'low', 'medium', 'high', 'xhigh'] as const;
@@ -76,6 +78,11 @@ export const AI_STORAGE_KEYS = {
   wishes: 'cloudparty.wishes',
   recipes: 'cloudparty.recipes',
   reflect: 'cloudparty.ai.reflect',
+  /** KI in Skripten: Modell, Anfragen je Sitzung, Erlaubnis je Welt (JSON), Zähler (sessionStorage). */
+  scriptModel: 'cloudparty.ai.scriptModel',
+  scriptLimit: 'cloudparty.ai.scriptLimit',
+  scriptWorlds: 'cloudparty.ai.scriptWorlds',
+  scriptUsed: 'cloudparty.ai.scriptUsed',
   /** JSON mit den Laufzeit-Grenzen (localStorage). */
   runLimits: 'cloudparty.ai.runLimits',
   /** „Lange Pläne“-Modus (sessionStorage: gilt nur bis zum Schließen des Tabs). */

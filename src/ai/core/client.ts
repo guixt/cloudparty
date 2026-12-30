@@ -39,6 +39,8 @@ export interface MessageRequest {
   model?: string;
   /** Denktiefe; fehlt sie, gilt der Standard des Modells. */
   effort?: 'low' | 'medium' | 'high' | 'xhigh';
+  /** JSON-Schema, dem die Antwort genau folgen muss. */
+  schema?: Record<string, unknown>;
 }
 export interface MessageResult {
   content: ContentBlock[];
@@ -184,7 +186,7 @@ export async function streamMessage(req: MessageRequest): Promise<MessageResult>
     max_tokens: req.maxTokens,
     stream: true,
     ...withPromptCache(req),
-    ...(req.effort ? { output_config: { effort: req.effort } } : {}),
+    ...(req.effort || req.schema ? { output_config: { ...(req.effort ? { effort: req.effort } : {}), ...(req.schema ? { format: { type: 'json_schema', schema: req.schema } } : {}) } } : {}),
   };
 
   let response: Response;

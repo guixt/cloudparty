@@ -96,8 +96,8 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['program_get', false],
   ['program_remove', true],
 ];
-const EXPECTED_JSON_LENGTH = 133277;
-const EXPECTED_JSON_SHA256 = 'a399ddb97d73170ce0cb914b5e87c72fe7934bb456d5fff516397f2b2523aa6e';
+const EXPECTED_JSON_LENGTH = 133822;
+const EXPECTED_JSON_SHA256 = 'f659b92637801eaca52677e0e2171ccadb2f4e597084403cf8a701636f67c4f9';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

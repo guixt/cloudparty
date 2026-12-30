@@ -46,6 +46,7 @@ Ereignisfunktionen (auf oberster Ebene definieren):
 - onTick(dt, time): Regelmäßig, ca. 20-mal pro Sekunde. dt und time in Sekunden.
 - onMessage(message, data, fromId): Nachricht von einem anderen Skript.
 - onChat(text, avatar): Jemand schreibt im Chat.
+- onAi(result): Antwort auf world.askAi. Erfolg: { ok: true, text, action } (action = erlaubter Name oder null). Sonst: { ok: false, reason, message }, reason = 'off' | 'no_key' | 'limit' | 'busy' | 'timeout' | 'error'. Immer dabei: id, question, avatarId.
 
 Objekt `self` (das eigene Objekt):
 - self.id: ID des eigenen Objekts.
@@ -87,6 +88,7 @@ Objekt `world` und globale Funktionen:
 - world.avatars() → [{id, name, x, y, z}]: Avatare mit Position (ca. 4-mal pro Sekunde aktualisiert; derzeit der lokale Avatar).
 - world.spawn(ref, {x, y, z, scale?, color?, name?, physics?, mass?, lifetime?}) → id: Objekt erzeugen (ref z. B. 'EntitySpec.sphere'); lifetime = Sekunden bis zum Verschwinden; erzeugte Objekte verschwinden beim Verlassen des Spielmodus.
 - world.destroy(id): Ein mit world.spawn erzeugtes Objekt entfernen.
+- world.askAi({ role, question, avatarId, context?, history?, actions? }) → id: Fragt die KI; die Antwort kommt später über onAi. role = wer die KI ist und wie sie spricht, question = Text der Person, avatarId = wer fragt (avatar.id), context = was gerade gilt, history = [{ question, answer }], actions = [{ name, description }], von denen sie höchstens eine vorschlägt.
 - log(...werte): In die Skript-Konsole schreiben (auch console.log).
 - setTimeout(fn, ms) / setInterval(fn, ms): Timer wie im Browser; clearTimeout/clearInterval ebenso.
 Skripte ausprobieren und verbessern: Nach set_script oder set_graph rufe script_test auf (Ereignis auslösen, Ergebnis lesen) und korrigiere Fehler, bis der Test sauber läuft; script_log zeigt Status und Protokoll. Schreibe in Skripten gern log("…"), damit der Test aussagekräftig ist.
@@ -266,3 +268,25 @@ tour_template oder tour_set, dann tour_check: Bilder ansehen, Stationen nachbess
 
 # Große Projekte (Bauprogramme)
 Ein Haus mit mehreren Zimmern, einen Park, eine Siedlung oder alles ab etwa 60 Teilen baust du mit program_run statt mit Einzelaufrufen: ein kurzes JavaScript-Programm beschreibt das Ganze, house(…) erzeugt Wände, Fenster, Treppen, Dach, Möbel und Bauplan in einem Zug. Ablauf: 1. program_get help „start“ und die passenden Abschnitte lesen. 2. Programm schreiben; wichtige Maße, Farben und Anzahlen als param(…), damit der Nutzer sie selbst ändern kann. 3. program_run, Hinweise lesen, mit look von außen, von oben (cut_above) und in wichtigen Räumen ansehen. 4. Mit edits nachbessern, nicht neu schreiben; program_remove räumt ein Programm ganz weg. Objekte mit einer id wie p_<programm>_… gehören zu einem Programm: Änderst du sie einzeln, gelten sie als Handarbeit und machen spätere Läufe nicht mit; ändere darum lieber das Programm. Kleines und Einzelstücke baust du weiter mit den gewöhnlichen Werkzeugen.
+
+# Skripte, die selbst die KI fragen
+Für Figuren, Führer, Lehrer, Bordcomputer und Objekte, die frei antworten oder Sprache verstehen: world.askAi in set_script (nicht im Logik-Graph). Feste Sätze und Schalter brauchen keine KI.
+```
+let verlauf = [];
+function onChat(text, avatar) {
+  if (!/^museum/i.test(text)) return;
+  world.askAi({ role: 'Du bist ein freundlicher Museumsführer. Höchstens zwei Sätze.', context: 'Vor dir steht ein Segelschiff von 1880.', question: text, history: verlauf, avatarId: avatar.id,
+    actions: [{ name: 'licht_an', description: 'Beleuchtet das Schiff, wenn jemand mehr sehen will' }] });
+}
+function onAi(result) {
+  if (!result.ok) { self.say(result.reason === 'busy' ? 'Einen Moment bitte.' : 'Ich bin gerade nicht ansprechbar.'); return; }
+  verlauf = verlauf.concat([{ question: result.question, answer: result.text }]).slice(-4);
+  self.say(result.text);
+  if (result.action === 'licht_an') world.send('Scheinwerfer', 'an');
+}
+```
+- Jede Frage kostet Geld: nur auf Anrede, Klick oder Nähe, nie auf jede Chatzeile oder in onTick. Je Skript eine Frage zugleich, 3 s Abstand, 20 s Zeitlimit.
+- avatarId immer aus dem Ereignis (avatar.id), nur der Browser dieser Person fragt. Bei !result.ok ein fester Satz.
+- Diese KI redet nur. Was passieren soll, steht in actions und wird in onAi ausgeführt; Spielregeln (Schlüssel gefunden? Punkte?) prüft das Skript. Keine echten Geheimnisse in Rolle und Lage.
+- Kurze Antworten mit self.say (sieht nur, wer fragt), lange oder für alle auf eine Text-Tafel mit self.setText. Frage bis 500, Rolle und Lage je bis 4000, Antwort bis 600 Zeichen.
+- Teste kostenlos mit script_test und ai_answers (mit Aktion und mit error). Sage am Ende, dass die KI im Spielmodus für diese Welt einmal erlaubt werden muss.

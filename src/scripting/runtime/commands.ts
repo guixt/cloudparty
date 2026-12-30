@@ -7,6 +7,7 @@
  * Typen) und darf daher zur Laufzeit nichts aus dem Store/Bus importieren.
  */
 import { SCRIPT_GROUP_MAX, SCRIPT_SOUND_NAMES, SCRIPT_SPAWN_REFS, SCRIPT_TWEEN_EASES, SCRIPT_TWEEN_MAX_SECONDS, type ScriptEase } from '../../../shared/scriptApi';
+import { normalizeAskAi, type ScriptAiRequest } from '../../../shared/scriptAi';
 import type { EntitySpec, ParticlePreset, PhysicsMode, Quat, Vec3 } from '../../../shared/types';
 import type { EventBus } from '../../core/events';
 import type { WorldStore } from '../../core/store';
@@ -76,7 +77,8 @@ export type ScriptCommand =
   | { c: 'broadcast'; message: string; data?: unknown }
   | { c: 'sound'; name: string }
   | { c: 'tone'; frequency: number; duration: number }
-  | { c: 'teleport'; avatarId: string; v: Vec3 };
+  | { c: 'teleport'; avatarId: string; v: Vec3 }
+  | { c: 'askAi'; id: number; req: ScriptAiRequest };
 
 export type HostToWorker =
   | { type: 'init'; source: string; snapshot: EntitySnapshot }
@@ -323,6 +325,12 @@ export function parseCommand(raw: unknown): ScriptCommand {
         message: str(cmd.message, 'Nachricht', 200),
         data: jsonData(cmd.data, 'Nachricht'),
       };
+    case 'askAi':
+      try {
+        return { c: 'askAi', id: num(cmd.id, 'askAi'), req: normalizeAskAi(cmd.req) };
+      } catch (error) {
+        throw new CommandError((error as Error).message);
+      }
     case 'broadcast':
       return { c: 'broadcast', message: str(cmd.message, 'Nachricht', 200), data: jsonData(cmd.data, 'Nachricht') };
     case 'sound':
@@ -437,6 +445,8 @@ export interface CommandDeps {
   audio: { playSound(name: string): void; playTone(frequency: number, duration: number): void };
   /** Nachricht an andere Skripte zustellen; target = null bedeutet alle außer dem Absender. */
   deliver(fromId: string, target: string | null, message: string, data: unknown): void;
+  /** Frage an die KI (Antwort als Ereignis onAi). */
+  askAi?(from: string, id: number, req: ScriptAiRequest): void;
   /** Neue Entity aus einem Baustein (Standardwerte) an einer Position. */
   makeEntity(ref: string, pos: Vec3): EntitySpec;
   /** Buchführung für world.spawn: Zulassen/Verbuchen/Abmelden. */
@@ -518,6 +528,9 @@ export function applyCommand(deps: CommandDeps, entityId: string, raw: unknown):
     case 'send':
       bus.emit('script.message', { from: entityId, to: cmd.target, message: cmd.message, data: cmd.data });
       deps.deliver(entityId, cmd.target, cmd.message, cmd.data);
+      return;
+    case 'askAi':
+      deps.askAi?.(entityId, cmd.id, cmd.req);
       return;
     case 'broadcast':
       bus.emit('script.message', { from: entityId, to: '*', message: cmd.message, data: cmd.data });

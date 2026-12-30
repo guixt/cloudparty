@@ -4,6 +4,7 @@
  */
 import { gameClock } from '../../core/clock';
 import type { GameContext, GameModule } from '../../core/context';
+import { scriptAi } from '../../ai/script/service';
 import { createEntityFromPrefab } from '../../world/entities/prefabs';
 import { ScriptHost, type WorkerLike } from './host';
 import { installAudioUnlock, playNamedSound, playTone } from './sound';
@@ -34,6 +35,7 @@ const mod: GameModule = {
         bus: ctx.bus,
         localAvatarId: () => ctx.localAvatar.identity.id,
         audio: { playSound: playNamedSound, playTone },
+        ai: scriptAi,
         makeEntity: (ref, pos) => createEntityFromPrefab(ref, pos),
         avatars: () => {
           const a = ctx.localAvatar;

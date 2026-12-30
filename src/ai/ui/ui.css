@@ -104,3 +104,13 @@
 .ai-note-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
 .ai-note { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
 .ai-note-edit { display: flex; flex-direction: column; gap: 6px; }
+
+/* KI in Skripten: Rückfrage und Einstellungen am Zähler */
+.cp-button.ai-script-badge, .cp-button.ai-script-badge:hover { background: var(--cp-bg); }
+.cp-button.ai-script-badge.cp-button-active { background: var(--cp-accent-strong); }
+.cp-panel.ai-script-card, .cp-panel.ai-script-panel { background: var(--cp-bg-solid); }
+.ai-script-card { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 24px)); box-sizing: border-box; z-index: 5; }
+.ai-script-card p { margin: 8px 0; line-height: 1.45; }
+.ai-script-card .cp-row { flex-wrap: wrap; }
+.ai-script-panel { width: min(340px, calc(100vw - 24px)); box-sizing: border-box; z-index: 6; }
+.ai-script-panel .cp-row { flex-wrap: wrap; }

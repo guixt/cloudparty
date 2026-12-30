@@ -5,7 +5,10 @@
 import { AI_LIMITS } from '../../../shared/aiTools';
 import { entityScriptSource } from '../../../shared/graphCompile';
 import type { EntitySpec } from '../../../shared/types';
+import { SCRIPT_AI_LIMITS, SCRIPT_AI_REASONS, type ScriptAiMock } from '../../../shared/scriptAi';
 import type { EventBus } from '../../core/events';
+import { TEST_AVATAR_ID } from '../../scripting/runtime/host';
+import { scriptAi } from '../script/service';
 import { clip } from './log';
 import { wrapData } from './summary';
 import { getRunLimits } from './runLimits';
@@ -57,6 +60,19 @@ function lines(list: LogLine[], max = 25): string[] {
 }
 
 const EVENTS = ['onClick', 'onTouch', 'onTriggerEnter', 'onTriggerExit', 'onChat', 'onMessage', 'none'] as const;
+
+/** Vorgegebene KI-Antworten eines Tests prüfen. */
+function mockAnswers(raw: unknown): ScriptAiMock[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 10) fail('ai_answers muss eine Liste mit höchstens 10 Antworten sein.');
+  return (raw as unknown[]).map((item) => {
+    const a = (typeof item === 'string' ? { text: item } : item) as Record<string, unknown> | null;
+    if (typeof a !== 'object' || a === null || Array.isArray(a)) fail('ai_answers: jede Antwort ist { text, action } oder { error }.');
+    const { text, action, error } = a as Record<string, unknown>;
+    if (error !== undefined && !(SCRIPT_AI_REASONS as readonly unknown[]).includes(error)) fail(`ai_answers: error muss eines von ${SCRIPT_AI_REASONS.join(', ')} sein.`);
+    return { ...(text === undefined ? {} : { text: str(text, 'ai_answers.text', SCRIPT_AI_LIMITS.answer) }), ...(action === undefined ? {} : { action: str(action, 'ai_answers.action', 60) }), ...(error === undefined ? {} : { error: error as ScriptAiMock['error'] }) };
+  });
+}
 
 /** Kurze Beschreibung der Änderungen zwischen zwei Zuständen. */
 export function describeChanges(prev: EntitySpec, next: EntitySpec): string[] {
@@ -117,7 +133,8 @@ export const scriptTestHandlers: Record<string, Handler> = registerHandlers({
     const event = rawEvent as string;
     const wait = Math.min(3000, Math.max(200, typeof input.wait_ms === 'number' && Number.isFinite(input.wait_ms) ? Math.round(input.wait_ms) : 1000));
     const restore = input.restore !== false;
-    const avatar = { id: 'test-avatar', name: input.avatar_name === undefined ? 'Tester' : str(input.avatar_name, 'avatar_name', 40) };
+    const answers = mockAnswers(input.ai_answers);
+    const avatar = { id: TEST_AVATAR_ID, name: input.avatar_name === undefined ? 'Tester' : str(input.avatar_name, 'avatar_name', 40) };
     const args: unknown[] =
       event === 'onChat' ? [input.text === undefined ? 'hallo' : str(input.text, 'text', 200), avatar] : event === 'onMessage' ? [input.message === undefined ? 'test' : str(input.message, 'message', 100), input.data ?? null, 'ki-test'] : event === 'none' ? [] : [avatar];
     counters.scriptTests = (counters.scriptTests ?? 0) + 1;
@@ -134,6 +151,8 @@ export const scriptTestHandlers: Record<string, Handler> = registerHandlers({
       ctx.bus.on('script.message', (m) => sent.push(`${clip(m.message, 40)} → ${m.to}`)),
       ctx.bus.on('sound.play', (s) => sounds.push(s.name ?? `${s.frequency} Hz`)),
     ];
+    // Vor dem Start der Skripte: Auch onStart darf keine echte Anfrage auslösen.
+    const ai = scriptAi.beginTest(answers);
     try {
       if (previousMode !== 'play') store.getState().setMode('play');
       // Warten, bis das Skript des Ziels läuft (oder einen Fehler meldet).
@@ -179,11 +198,14 @@ export const scriptTestHandlers: Record<string, Handler> = registerHandlers({
         objekt_hat_gesagt: heard.slice(0, 8),
         nachrichten_gesendet: sent.slice(0, 8),
         toene: sounds.slice(0, 5),
+        ...(ai.calls.length > 0
+          ? { ki_fragen: ai.calls.slice(0, 6).map((c) => ({ frage: clip(c.request.question, 120), rolle: clip(c.request.role, 120), lage: clip(c.request.context, 120), verlauf: c.request.history.length, aktionen: c.request.actions.map((a) => a.name), testantwort: c.answer, ...(c.rejected ? { abgelehnte_aktion: c.rejected } : {}) })) }
+          : {}),
         erzeugte_objekte: created,
         geaenderte_objekte: changed.slice(0, 15),
         ...(changed.length > 15 ? { weitere_geaenderte: changed.length - 15 } : {}),
         zurueckgesetzt: restore,
-        hinweis: changed.length === 0 && errors.length === 0 && heard.length === 0 && sent.length === 0 && created === 0 ? 'Nichts hat sich geändert. Prüfe, ob das Ereignis zum Skript passt (z. B. onClick-Funktion vorhanden).' : undefined,
+        hinweis: changed.length === 0 && errors.length === 0 && heard.length === 0 && sent.length === 0 && created === 0 && ai.calls.length === 0 ? 'Nichts hat sich geändert. Prüfe, ob das Ereignis zum Skript passt (z. B. onClick-Funktion vorhanden).' : undefined,
       };
       const okRun = st?.status !== 'error' && errors.length === 0;
       return { ok: okRun, content: wrapData(JSON.stringify(result)), summary: okRun ? `Skript von ${entity.name || 'Objekt'} getestet (${event})` : `Skript von ${entity.name || 'Objekt'} meldet Fehler`, mutated: false };
@@ -191,6 +213,7 @@ export const scriptTestHandlers: Record<string, Handler> = registerHandlers({
       if (error instanceof ToolError) throw error;
       throw error;
     } finally {
+      ai.end();
       for (const off of offs) off();
       if (previousMode !== 'play' && store.getState().mode === 'play') store.getState().setMode(previousMode);
     }

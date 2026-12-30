@@ -22,6 +22,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `src/ai/core/` – KI-Assistent: Werkzeuge (`*Tools.ts`), Prompt, Client, Schleife, Grenzen, Einstellungen; `src/ai/ui/` Panel und Einstellungen; `src/ai/bridge/` MCP-Brücke zum Browser.
 - `src/scripting/` – Skript-Laufzeit (`runtime`) und Editor (`editor`, CodeMirror).
 - `src/plan/` – Pläne für lange KI-Aufträge (`core`, `editor`, `run`).
+- `src/ai/script/` – KI für Skripte (`world.askAi` → `onAi`): Dienst mit Erlaubnis je Welt, Zähler, Testantworten; Vertrag `shared/scriptAi.ts`, Doku `docs/skript-ki.md`.
 - `src/graph/` – Logik-Graph-Editor und KI-Unterstützung (`editor`, `ai`).
 - `src/site/` – Bauplan (`core` Zugriff, `ui` Overlay und Abschnitt, `templates` Möblierung); Vertrag `shared/site.ts`, Doku `docs/bauplan.md`.
 - `src/program/` – Bauprogramme: `runtime/` (läuft im Worker: Haus, Möbel, Park, Formen), `apply.ts` (Neulauf ändert nur Unterschiede), `docs.ts` (Beschreibung aller Funktionen), `ui/`; Vertrag `shared/program.ts`, Doku `docs/bauprogramm.md`.

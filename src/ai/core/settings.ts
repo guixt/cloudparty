@@ -4,7 +4,7 @@
  * (Standard https://api.anthropic.com) – gedacht für Tests und eigene Proxys.
  */
 import { DEFAULT_NOTES_MODE, type NotesMode } from '../../../shared/notes';
-import { AI_MODELS, AI_STORAGE_KEYS, AI_TOKEN_LIMITS, DEFAULT_AI_APPROVAL, DEFAULT_AI_MODEL, AI_EFFORTS, type AiApprovalMode, type AiEffort } from '../../../shared/aiTools';
+import { AI_MODELS, AI_STORAGE_KEYS, AI_TOKEN_LIMITS, DEFAULT_AI_APPROVAL, DEFAULT_AI_MODEL, DEFAULT_SCRIPT_AI_MODEL, AI_EFFORTS, type AiApprovalMode, type AiEffort } from '../../../shared/aiTools';
 
 export const BASE_URL_KEY = 'cloudparty.ai.baseUrl';
 export const DEFAULT_BASE_URL = 'https://api.anthropic.com';
@@ -191,6 +191,22 @@ export function getReflect(): boolean {
 export function setReflect(on: boolean): void {
   try {
     storage()?.setItem(AI_STORAGE_KEYS.reflect, on ? '1' : '0');
+  } catch {
+    /* ignorieren */
+  }
+}
+
+// ---------------------------------------------------------------- KI in Skripten
+
+/** Modell für Fragen aus Skripten (eigene Einstellung, Standard: das günstigste). */
+export function getScriptModel(): string {
+  const stored = read(AI_STORAGE_KEYS.scriptModel);
+  return AI_MODELS.some((m) => m.id === stored) ? stored : DEFAULT_SCRIPT_AI_MODEL;
+}
+export function setScriptModel(model: string): void {
+  if (!AI_MODELS.some((m) => m.id === model)) return;
+  try {
+    storage()?.setItem(AI_STORAGE_KEYS.scriptModel, model);
   } catch {
     /* ignorieren */
   }

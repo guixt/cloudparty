@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { AI_MODELS, AI_RUN_LIMITS, AI_TOKEN_LIMITS, type AiEffort, type AiRunLimitKey } from '../../../shared/aiTools';
 import type { AssistantApi } from '../api';
 import { BridgeSettings } from './BridgeSettings';
+import { ScriptAiSettings } from '../script/ScriptAi';
 import type { NotesMode } from '../../../shared/notes';
 import { getEffort, setEffort, getNotesMode, getReflect, setNotesMode, setReflect, getReviewAfterRun, getRoleModel, setReviewAfterRun, setRoleModel, type ModelRole } from '../core/settings';
 import { getRunLimits, getStoredRunLimits, isLongRunMode, resetRunLimits, setLongRunMode, setStoredRunLimits } from '../core/runLimits';
@@ -515,6 +516,7 @@ export function SettingsDialog({ api, explain, onClose }: { api: AssistantApi; e
               />
               <span>Die KI darf im Internet nach freien Bildern suchen (Wikimedia Commons, Openverse; der Suchbegriff geht an diese Dienste, die Bilder werden verkleinert in der Welt gespeichert)</span>
             </label>
+            <ScriptAiSettings />
             <BridgeSettings />
           </>
         )}

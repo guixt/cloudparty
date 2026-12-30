@@ -240,4 +240,16 @@ describe('sandbox: sanfte Bewegung, Gruppen, Weltsicht, Spawn', () => {
     expect(spawn).toMatchObject({ ref: 'EntitySpec.sphere', v: [1, 2, 3], opts: { color: '#ff0000', physics: 'dynamic', lifetime: 5, scale: [0.5, 0.5, 0.5] } });
     expect(cmds[1]).toEqual({ c: 'destroy', target: spawn.id });
   });
+
+  it('askAi liefert eine Nummer, schickt nur die geprüfte Anfrage und meldet Fehler mit Zeile', () => {
+    const { sandbox, cmds, logs } = make(`function onClick(a) { log(world.askAi({ role: 'R', question: 'Q', avatarId: a.id, extra: 1 })); }
+function onTouch() { world.askAi({ question: 'Q' }); }
+function onAi(r) { self.say(r.ok ? r.text : r.reason); }`);
+    sandbox.dispatch('onClick', [{ id: 'me', name: 'Ich' }]);
+    expect(cmds).toEqual([{ c: 'askAi', id: 1, req: { role: 'R', question: 'Q', context: '', history: [], actions: [], avatarId: 'me' } }]);
+    sandbox.dispatch('onTouch', []);
+    expect(logs[1].message).toMatch(/role fehlt.*Zeile 2/);
+    sandbox.dispatch('onAi', [{ ok: false, reason: 'limit' }]);
+    expect(cmds[1]).toEqual({ c: 'say', text: 'limit' });
+  });
 });

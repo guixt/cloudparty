@@ -26,6 +26,7 @@ export const SCRIPT_EVENTS = [
   { name: 'onTick', signature: 'onTick(dt, time)', description: 'Regelmäßig, ca. 20-mal pro Sekunde. dt und time in Sekunden.' },
   { name: 'onMessage', signature: 'onMessage(message, data, fromId)', description: 'Nachricht von einem anderen Skript.' },
   { name: 'onChat', signature: 'onChat(text, avatar)', description: 'Jemand schreibt im Chat.' },
+  { name: 'onAi', signature: 'onAi(result)', description: "Antwort auf world.askAi. Erfolg: { ok: true, text, action } (action = erlaubter Name oder null). Sonst: { ok: false, reason, message }, reason = 'off' | 'no_key' | 'limit' | 'busy' | 'timeout' | 'error'. Immer dabei: id, question, avatarId." },
 ] as const;
 export type ScriptEventName = (typeof SCRIPT_EVENTS)[number]['name'];
 
@@ -78,6 +79,7 @@ export const SCRIPT_WORLD_API: ScriptApiDoc[] = [
   { name: 'avatars', signature: 'world.avatars() → [{id, name, x, y, z}]', description: 'Avatare mit Position (ca. 4-mal pro Sekunde aktualisiert; derzeit der lokale Avatar).' },
   { name: 'spawn', signature: "world.spawn(ref, {x, y, z, scale?, color?, name?, physics?, mass?, lifetime?}) → id", description: "Objekt erzeugen (ref z. B. 'EntitySpec.sphere'); lifetime = Sekunden bis zum Verschwinden; erzeugte Objekte verschwinden beim Verlassen des Spielmodus." },
   { name: 'destroy', signature: 'world.destroy(id)', description: 'Ein mit world.spawn erzeugtes Objekt entfernen.' },
+  { name: 'askAi', signature: "world.askAi({ role, question, avatarId, context?, history?, actions? }) → id", description: 'Fragt die KI; die Antwort kommt später über onAi. role = wer die KI ist und wie sie spricht, question = Text der Person, avatarId = wer fragt (avatar.id), context = was gerade gilt, history = [{ question, answer }], actions = [{ name, description }], von denen sie höchstens eine vorschlägt.' },
   { name: 'log', signature: 'log(...werte)', description: 'In die Skript-Konsole schreiben (auch console.log).' },
   { name: 'setTimeout', signature: 'setTimeout(fn, ms) / setInterval(fn, ms)', description: 'Timer wie im Browser; clearTimeout/clearInterval ebenso.' },
 ];

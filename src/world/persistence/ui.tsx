@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import type { PanelProps } from '../../core/ui';
+import { scriptAi, scriptAiWorldKey } from '../../ai/script/service';
 import { newEntityId } from '../../../shared/types';
 import { exportWorldToFile, importWorldFromFile } from './io';
 import './persistence.css';
@@ -31,7 +32,9 @@ export function WorldFileButtons({ ctx }: PanelProps) {
     const world = result.world;
     // Eine fremde Datei darf keine lokal gespeicherte Welt mit gleicher ID überschreiben.
     try {
-      if (world.metadata.id && (await ctx.persistence.load(world.metadata.id))) {
+      // Und sie darf keine Erlaubnis erben, die du einer anderen Welt gegeben hast (KI in Skripten).
+      const id = world.metadata.id;
+      if (id && (scriptAi.hasDecided(scriptAiWorldKey(ctx.config.serverUrl, id)) || (await ctx.persistence.load(id)))) {
         world.metadata = { ...world.metadata, id: newEntityId('welt') };
       }
     } catch {
