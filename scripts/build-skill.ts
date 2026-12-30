@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { skillReferenceFiles } from '../src/ai/knowledge/skill';
+import { zipFolder } from './zip';
 
 const root = resolve(__dirname, '..');
 const skillDir = join(root, 'skills', 'cloudparty-bauen');
@@ -36,14 +37,14 @@ mkdirSync(stage, { recursive: true });
 function stageSkill(target: string): void {
   cpSync(skillDir, target, { recursive: true });
   const file = join(target, 'SKILL.md');
-  const text = readFileSync(file, 'utf8');
+  const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); // Git unter Windows liefert oft CRLF
   writeFileSync(file, text.replace(/^(---\n[\s\S]*?\n---\n)/, `$1\n_Stand: ${stand}_\n`));
 }
 
 // 1) Reiner Skill
 const skillStage = join(stage, 'skill');
 stageSkill(join(skillStage, 'cloudparty-bauen'));
-execFileSync('zip', ['-r', '-q', join(out, 'cloudparty-bauen.zip'), 'cloudparty-bauen'], { cwd: skillStage });
+zipFolder(skillStage, join(out, 'cloudparty-bauen.zip'));
 
 // 2) Plugin
 const pluginStage = join(stage, 'plugin');
@@ -56,7 +57,7 @@ const manifest = {
   author: { name: 'Cloudparty' },
 };
 writeFileSync(join(pluginStage, '.claude-plugin', 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n');
-execFileSync('zip', ['-r', '-q', join(out, 'cloudparty-bauen-plugin.zip'), '.claude-plugin', 'skills'], { cwd: pluginStage });
+zipFolder(pluginStage, join(out, 'cloudparty-bauen-plugin.zip'));
 
 rmSync(stage, { recursive: true, force: true });
 console.log(`Stand ${stand}`);
