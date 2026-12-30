@@ -64,6 +64,7 @@ class EnvironmentRuntime {
     for (const mesh of ctx.shadows.casters) this.addCaster(mesh);
     this.offs.push(bus.on('render.shadowCaster.added', ({ mesh }) => this.addCaster(mesh)));
     this.offs.push(bus.on('environment.changed', ({ environment }) => this.applyEnvironment(environment)));
+    this.offs.push(bus.on('island.changed', ({ island }) => this.buildIsland(island)));
     this.offs.push(bus.on('world.loaded', ({ world }) => {
       this.buildIsland(world.island);
       this.applyEnvironment(world.environment);

@@ -70,7 +70,7 @@ function parseSteps(raw: unknown, params: RecipeParam[]): RecipeStep[] {
     if (!isObj(s)) return fail(`steps[${i}] muss ein Objekt {tool, input} sein.`);
     const tool = str(s.tool, `steps[${i}].tool`, 60);
     if (!AI_TOOLS.some((t) => t.name === tool)) fail(`steps[${i}]: unbekanntes Werkzeug „${tool.slice(0, 40)}“.`);
-    if (isForbiddenStepTool(tool)) fail(`steps[${i}]: „${tool}“ ist in Rezepten nicht erlaubt (recipe_*, note_*, plan_*, ask_user und tool_wish sind ausgeschlossen).`);
+    if (isForbiddenStepTool(tool)) fail(`steps[${i}]: „${tool}“ ist in Rezepten nicht erlaubt (recipe_*, note_*, plan_*, program_*, ask_user und tool_wish sind ausgeschlossen).`);
     if (s.input !== undefined && !isObj(s.input)) fail(`steps[${i}].input muss ein Objekt sein.`);
     const input = (s.input as Record<string, unknown> | undefined) ?? {};
     for (const name of placeholdersOf(input)) if (!known.has(name)) fail(`steps[${i}] nutzt den Platzhalter {{${name}}}, der unter params nicht angelegt ist.`);

@@ -11,6 +11,8 @@ export const MAX_AVATARS_PER_ISLAND = 25;
 /** Maximale Sendefrequenz für Avatar-Updates (Hz). */
 export const AVATAR_SEND_RATE = 12;
 export const MAX_CHAT_LENGTH = 500;
+/** Grenzen einer Sammelnachricht (`entity.batch`): Objekte und Zeichen; der Client schickt höchstens alle `intervalMs` eine. */
+export const ENTITY_BATCH = { items: 400, chars: 180_000, intervalMs: 60, perSecond: 25 } as const;
 
 export interface RemoteAvatarInfo {
   id: string;
@@ -26,6 +28,8 @@ export type ClientMessage =
   | { type: 'chat'; text: string }
   | { type: 'entity.upsert'; entity: EntitySpec }
   | { type: 'entity.remove'; id: string }
+  /** Viele Objekte auf einmal (Bauprogramme, Undo großer Schritte). */
+  | { type: 'entity.batch'; upsert: EntitySpec[]; remove: string[] }
   | { type: 'environment'; environment: EnvironmentSpec }
   /** Freies Signal an alle anderen im Raum (z. B. Skript-Effekte, Physik-Impulse). */
   | { type: 'signal'; channel: string; data: unknown };
@@ -39,6 +43,7 @@ export type ServerMessage =
   | { type: 'chat'; from: string; name: string; text: string; ts: number }
   | { type: 'entity.upsert'; entity: EntitySpec; by: string }
   | { type: 'entity.remove'; id: string; by: string }
+  | { type: 'entity.batch'; upsert: EntitySpec[]; remove: string[]; by: string }
   | { type: 'environment'; environment: EnvironmentSpec; by: string }
   | { type: 'signal'; channel: string; data: unknown; from: string }
   | { type: 'error'; code: 'full' | 'forbidden' | 'not-found' | 'bad-request' | 'rate-limit'; message: string };

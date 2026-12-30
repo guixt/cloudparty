@@ -4,14 +4,16 @@
  * (damit das Netz sie repliziert), wird aber selbst nicht aufgezeichnet (Guard).
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { EntitySpec } from '../../shared/types';
-import type { EventBus } from '../core/events';
+import type { EntitySpec, EnvironmentSpec, IslandSpec } from '../../shared/types';
+import type { EventBus, WorldPart } from '../core/events';
 import type { WorldStore } from '../core/store';
 
 export type HistoryOp =
   | { kind: 'add'; entity: EntitySpec }
   | { kind: 'remove'; entity: EntitySpec }
   | { kind: 'change'; id: string; before: EntitySpec; after: EntitySpec }
+  /** Umgebung, Insel oder eine Extension (Bauprogramme). */
+  | { kind: 'part'; part: WorldPart; before: unknown; after: unknown }
   /** Mehrere Operationen als ein Undo-Schritt (z. B. ein KI-Auftrag). */
   | { kind: 'group'; ops: HistoryOp[] };
 
@@ -82,6 +84,7 @@ export class History {
         }
         this.push({ kind: 'change', id: entity.id, before, after: entity });
       }),
+      this.bus.on('world.part.changed', ({ part, before, after }) => this.push({ kind: 'part', part, before, after })),
       this.bus.on('world.loaded', () => this.clear()),
       this.bus.on('history.group.begin', () => this.beginGroup()),
       this.bus.on('history.group.end', () => this.endGroup()),
@@ -158,7 +161,7 @@ export class History {
     if (this.groupDepth > 0 && !fromGroup) {
       this.groupOps.push(op);
       if (op.kind === 'change') this.groupLast.set(op.id, op);
-      else if (op.kind !== 'group') this.groupLast.set(op.entity.id, op);
+      else if (op.kind === 'add' || op.kind === 'remove') this.groupLast.set(op.entity.id, op);
       return;
     }
     const t = this.now();
@@ -200,7 +203,18 @@ export class History {
     const state = this.store.getState();
     const opts = { source: 'local' as const, stamp: false };
     if (op.kind === 'group') {
-      for (const inner of undo ? [...op.ops].reverse() : op.ops) this.apply(inner, undo);
+      this.applyGroup(undo ? [...op.ops].reverse() : op.ops, undo);
+      return;
+    }
+    if (op.kind === 'part') {
+      const value = undo ? op.before : op.after;
+      if (op.part === 'environment') state.setEnvironment(value as EnvironmentSpec);
+      else if (op.part === 'island') state.setIsland(value as IslandSpec | undefined);
+      else {
+        const key = op.part.slice('extension:'.length);
+        state.setExtension(key, value);
+        this.bus.emit('extension.restored', { key });
+      }
       return;
     }
     if (op.kind === 'add') {
@@ -214,6 +228,21 @@ export class History {
       if (!current) return;
       const target = undo ? op.before : op.after;
       state.updateEntity(op.id, patchBetween(current, target), opts);
+    }
+  }
+
+  /** Große Schritte (Bauprogramme): aufeinanderfolgendes Anlegen bzw. Entfernen in einem Zug statt je Objekt eine Kopie der Welt. */
+  private applyGroup(ops: HistoryOp[], undo: boolean): void {
+    for (let i = 0; i < ops.length; ) {
+      const kind = ops[i].kind;
+      let j = i + 1;
+      while (j < ops.length && ops[j].kind === kind) j++;
+      const run = ops.slice(i, j) as { entity: EntitySpec }[];
+      if ((kind === 'add' || kind === 'remove') && run.length > 20) {
+        if ((kind === 'add') === undo) this.store.getState().applyEntities({ remove: run.map((o) => o.entity.id) });
+        else this.store.getState().applyEntities({ add: run.map((o) => o.entity) });
+      } else for (const op of ops.slice(i, j)) this.apply(op, undo);
+      i = j;
     }
   }
 

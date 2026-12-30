@@ -178,3 +178,29 @@ describe('Room Signale', () => {
     expect(out).toEqual([{ to: ['b'], msg: { type: 'signal', channel: 'boom', data: { n: 1 }, from: 'a' } }]);
   });
 });
+
+describe('Room Sammelnachricht', () => {
+  it('übernimmt, ersetzt und entfernt in einem Zug und reicht weiter', () => {
+    const { room, join } = setup();
+    join('a');
+    join('b');
+    room.world.entities = [ent('x'), ent('y')];
+    const out = room.handle('a', { type: 'entity.batch', upsert: [ent('y', 5), ent('z')], remove: ['x'] });
+    expect(room.world.entities.map((e) => [e.id, e.transform.pos[0]])).toEqual([['y', 5], ['z', 0]]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ to: ['b'], msg: { type: 'entity.batch', remove: ['x'], by: 'a' } });
+  });
+  it('nimmt ohne Baurecht und über der Höchstzahl zurück', () => {
+    const no = setup(() => false);
+    no.join('a');
+    no.room.world.entities = [ent('x')];
+    const back = no.room.handle('a', { type: 'entity.batch', upsert: [ent('x', 9), ent('n')], remove: [] });
+    expect(back.at(-1)?.msg).toMatchObject({ type: 'entity.batch', upsert: [ent('x')], remove: ['n'] });
+    const full = setup(() => true, { maxEntities: 2 });
+    full.join('a');
+    full.room.world.entities = [];
+    const r = full.room.handle('a', { type: 'entity.batch', upsert: [ent('1'), ent('2'), ent('3')], remove: [] });
+    expect(full.room.world.entities).toHaveLength(2);
+    expect(r.at(-1)?.msg).toMatchObject({ type: 'entity.batch', remove: ['3'] });
+  });
+});

@@ -26,6 +26,7 @@ import { shapeToolDefs } from './shapes';
 import { siteToolDefs } from './site';
 import { layoutToolDefs } from './layout';
 import { tourToolDefs } from './tour';
+import { programToolDefs } from './program';
 
 export * from './limits';
 export * from './types';
@@ -122,11 +123,14 @@ export const TOOL_ORDER: readonly AiToolName[] = [
   'tour_template',
   'tour_check',
   'tour_export',
+  'program_run',
+  'program_get',
+  'program_remove',
 ];
 
 function assemble(): AiToolDefinition[] {
   const byName = new Map<string, AiToolDefinition>();
-  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs, ...pathToolDefs, ...generatorToolDefs, ...shapeToolDefs, ...siteToolDefs, ...layoutToolDefs, ...tourToolDefs]) {
+  for (const def of [...coreToolDefs, ...groupToolDefs, ...libraryToolDefs, ...graphToolDefs, ...planToolDefs, ...visionToolDefs, ...buildToolDefs, ...imageToolDefs, ...brickToolDefs, ...scriptTestToolDefs, ...placeToolDefs, ...freeformToolDefs, ...notesToolDefs, ...askToolDefs, ...wishToolDefs, ...recipeToolDefs, ...batchToolDefs, ...pathToolDefs, ...generatorToolDefs, ...shapeToolDefs, ...siteToolDefs, ...layoutToolDefs, ...tourToolDefs, ...programToolDefs]) {
     if (byName.has(def.name)) throw new Error(`Doppeltes Werkzeug-Schema: ${def.name}`);
     byName.set(def.name, def);
   }

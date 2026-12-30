@@ -1,3 +1,6 @@
+import type { ClientMessage } from '../../shared/protocol';
+import type { EntitySpec } from '../../shared/types';
+
 /** Ausgangsdrosselung: pro Schlüssel nur der neueste Wert, höchstens alle `interval` ms. */
 export class Coalescer<T> {
   private last = new Map<string, number>();
@@ -54,5 +57,70 @@ export class Coalescer<T> {
   private fire(key: string, value: T): void {
     this.last.set(key, this.now());
     this.sendFn(key, value);
+  }
+}
+
+/**
+ * Sammelt dauerhafte Objektänderungen eines Augenblicks. Wenige gehen einzeln sofort raus, viele als `entity.batch` in
+ * Stücken mit Abstand. Je Objekt zählt der letzte Stand; die Reihenfolge der Objekte bleibt erhalten.
+ */
+export class BatchQueue {
+  /** id → Objekt oder null (entfernt). */
+  private pending = new Map<string, EntitySpec | null>();
+  private scheduled = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private send: (msg: ClientMessage) => void,
+    private limits: { items: number; chars: number; intervalMs: number },
+    private single = 12,
+  ) {}
+
+  upsert(entity: EntitySpec): void {
+    this.put(entity.id, entity);
+  }
+  remove(id: string): void {
+    this.put(id, null);
+  }
+  clear(): void {
+    this.pending.clear();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private put(id: string, value: EntitySpec | null): void {
+    this.pending.delete(id);
+    this.pending.set(id, value);
+    if (this.scheduled || this.timer) return;
+    this.scheduled = true;
+    queueMicrotask(() => {
+      this.scheduled = false;
+      this.flush();
+    });
+  }
+  private flush(): void {
+    if (this.pending.size === 0) return;
+    if (this.pending.size <= this.single) {
+      for (const [id, entity] of this.pending) this.send(entity ? { type: 'entity.upsert', entity } : { type: 'entity.remove', id });
+      this.pending.clear();
+      return;
+    }
+    const msg = { type: 'entity.batch' as const, upsert: [] as EntitySpec[], remove: [] as string[] };
+    let chars = 0;
+    for (const [id, entity] of this.pending) {
+      const size = entity ? JSON.stringify(entity).length + 1 : id.length + 3;
+      const count = msg.upsert.length + msg.remove.length;
+      if (count >= this.limits.items || (count > 0 && chars + size > this.limits.chars)) break;
+      chars += size;
+      if (entity) msg.upsert.push(entity);
+      else msg.remove.push(id);
+      this.pending.delete(id);
+    }
+    this.send(msg);
+    if (this.pending.size > 0)
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.flush();
+      }, this.limits.intervalMs);
   }
 }

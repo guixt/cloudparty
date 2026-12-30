@@ -1,4 +1,4 @@
-/** Kamerafahrten lesen und speichern. Kein Undo (wie alle Extensions); meldet `tour.changed`. */
+/** Kamerafahrten lesen und speichern. Undo nur auf Wunsch (Bauprogramme); meldet `tour.changed`. */
 import { TOUR_EXTENSION_KEY, normalizeTours, type Tour } from '../../shared/tour';
 import type { EventBus } from '../core/events';
 import type { WorldStore } from '../core/store';
@@ -10,9 +10,9 @@ export interface TourCtx {
 export function getTours(ctx: Pick<TourCtx, 'store'>): Tour[] {
   return normalizeTours(ctx.store.getState().world.extensions?.[TOUR_EXTENSION_KEY]);
 }
-export function saveTours(ctx: TourCtx, tours: Tour[]): Tour[] {
+export function saveTours(ctx: TourCtx, tours: Tour[], undoable = false): Tour[] {
   const clean = normalizeTours({ tours });
-  ctx.store.getState().setExtension(TOUR_EXTENSION_KEY, clean.length > 0 ? { version: 1, tours: clean } : undefined);
+  ctx.store.getState().setExtension(TOUR_EXTENSION_KEY, clean.length > 0 ? { version: 1, tours: clean } : undefined, { undoable });
   ctx.bus.emit('tour.changed', {});
   return clean;
 }

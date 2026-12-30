@@ -18,22 +18,22 @@ export interface Palette {
   stone: MaterialSpec;
   rug: MaterialSpec;
 }
-const CERAMIC: MaterialSpec = { color: '#dcdedd', roughness: 0.2, clearcoat: 0.4 };
-const CHROME: MaterialSpec = { color: '#b9bfc3', metallic: 0.45, roughness: 0.25 };
-const GLASS: MaterialSpec = { color: '#cfe4ea', alpha: 0.28, roughness: 0.06 };
-const MIRROR: MaterialSpec = { color: '#a9bcc4', metallic: 0.5, roughness: 0.08 };
-const SCREEN: MaterialSpec = { color: '#11151a', roughness: 0.22 };
-const LEAF: MaterialSpec = { color: '#4d7a4a', roughness: 0.8 };
-const LEAF2: MaterialSpec = { color: '#5f8f55', roughness: 0.8 };
-const GLOW: MaterialSpec = { color: '#fff3dc', emissive: '#ffdca6', emissiveIntensity: 0.9 };
+export const CERAMIC: MaterialSpec = { color: '#dcdedd', roughness: 0.2, clearcoat: 0.4 };
+export const CHROME: MaterialSpec = { color: '#b9bfc3', metallic: 0.45, roughness: 0.25 };
+export const GLASS: MaterialSpec = { color: '#cfe4ea', alpha: 0.28, roughness: 0.06 };
+export const MIRROR: MaterialSpec = { color: '#a9bcc4', metallic: 0.5, roughness: 0.08 };
+export const SCREEN: MaterialSpec = { color: '#11151a', roughness: 0.22 };
+export const LEAF: MaterialSpec = { color: '#4d7a4a', roughness: 0.8 };
+export const LEAF2: MaterialSpec = { color: '#5f8f55', roughness: 0.8 };
+export const GLOW: MaterialSpec = { color: '#fff3dc', emissive: '#ffdca6', emissiveIntensity: 0.9 };
 
-const rb = (name: string, size: Vec3, pos: Vec3, radius: number, material: MaterialSpec, soft = false): Part => ({ name, shape: { kind: 'rbox', size, radius }, pos, material, ...(soft ? { soft } : {}) });
-const bx = (name: string, size: Vec3, pos: Vec3, material: MaterialSpec, soft = false): Part => ({ name, shape: { kind: 'box', size }, pos, material, ...(soft ? { soft } : {}) });
-const cy = (name: string, dia: number, h: number, pos: Vec3, material: MaterialSpec, soft = false): Part => ({ name, shape: { kind: 'cylinder', size: [dia, h, dia] }, pos, material, ...(soft ? { soft } : {}) });
-const ball = (name: string, size: Vec3, pos: Vec3, material: MaterialSpec): Part => ({ name, shape: { kind: 'sphere', size }, pos, material, soft: true });
-const ex = (name: string, outline: PathPoint[], height: number, pos: Vec3, material: MaterialSpec, bevel = 0, holes?: PathPoint[][]): Part => ({ name, shape: { kind: 'extrude', outline, height, ...(bevel ? { bevel } : {}), ...(holes ? { holes } : {}) }, pos, material });
+export const rb = (name: string, size: Vec3, pos: Vec3, radius: number, material: MaterialSpec, soft = false): Part => ({ name, shape: { kind: 'rbox', size, radius }, pos, material, ...(soft ? { soft } : {}) });
+export const bx = (name: string, size: Vec3, pos: Vec3, material: MaterialSpec, soft = false): Part => ({ name, shape: { kind: 'box', size }, pos, material, ...(soft ? { soft } : {}) });
+export const cy = (name: string, dia: number, h: number, pos: Vec3, material: MaterialSpec, soft = false): Part => ({ name, shape: { kind: 'cylinder', size: [dia, h, dia] }, pos, material, ...(soft ? { soft } : {}) });
+export const ball = (name: string, size: Vec3, pos: Vec3, material: MaterialSpec): Part => ({ name, shape: { kind: 'sphere', size }, pos, material, soft: true });
+export const ex = (name: string, outline: PathPoint[], height: number, pos: Vec3, material: MaterialSpec, bevel = 0, holes?: PathPoint[][]): Part => ({ name, shape: { kind: 'extrude', outline, height, ...(bevel ? { bevel } : {}), ...(holes ? { holes } : {}) }, pos, material });
 /** Hochkant stehendes Seitenteil: Umriss [z, y], `t` dick. */
-const side = (name: string, outline: Vec2[], t: number, pos: Vec3, material: MaterialSpec): Part => ({ name, shape: { kind: 'profile', outline, height: t }, pos, material });
+export const side = (name: string, outline: Vec2[], t: number, pos: Vec3, material: MaterialSpec): Part => ({ name, shape: { kind: 'profile', outline, height: t }, pos, material });
 
 /** Kreis um (0, 0). */
 export const circle = (r: number): PathPoint[] => [{ p: [-r, 0], bulge: r }, { p: [r, 0], bulge: r }];
@@ -45,9 +45,9 @@ export function roundRect(w: number, d: number, r: number): PathPoint[] {
   return [{ p: [-x + r, z] }, { p: [x - r, z], bulge: b }, { p: [x, z - r] }, { p: [x, -z + r], bulge: b }, { p: [x - r, -z] }, { p: [-x + r, -z], bulge: b }, { p: [-x, -z + r] }, { p: [-x, z - r], bulge: b }];
 }
 /** U-förmiges Gestell als Seitenteil: zwei Beine und oberer Riegel. */
-const uFrame = (d: number, h: number, t = 0.05): Vec2[] => [[-d / 2, 0], [-d / 2 + t, 0], [-d / 2 + t, h - t], [d / 2 - t, h - t], [d / 2 - t, 0], [d / 2, 0], [d / 2, h], [-d / 2, h]];
+export const uFrame = (d: number, h: number, t = 0.05): Vec2[] => [[-d / 2, 0], [-d / 2 + t, 0], [-d / 2 + t, h - t], [d / 2 - t, h - t], [d / 2 - t, 0], [d / 2, 0], [d / 2, h], [-d / 2, h]];
 
-const piece = (name: string, w: number, h: number, d: number, parts: Part[], clear?: LocalRect[], extra: Partial<Piece> = {}): Piece => ({ name, w, d, y0: 0, y1: h, parts, ...(clear ? { clear } : {}), ...extra });
+export const piece = (name: string, w: number, h: number, d: number, parts: Part[], clear?: LocalRect[], extra: Partial<Piece> = {}): Piece => ({ name, w, d, y0: 0, y1: h, parts, ...(clear ? { clear } : {}), ...extra });
 /** Bewegungsfläche vor der Vorderseite. */
 export const frontClear = (w: number, d: number, depth: number): LocalRect => ({ x: 0, z: d / 2 + depth / 2, w, d: depth });
 
@@ -335,18 +335,22 @@ export function towelRail(p: Palette): Piece {
 
 // ---------------------------------------------------------------- Küche und Gastronomie
 
-/** Küchenzeile aus 0,6-m-Modulen: Kühlschrank, Spüle, Kochfeld mit Backofen; Arbeitsplatte 0,9 m, Oberschränke ab 1,45 m. */
-export function kitchenRun(p: Palette, modules: number, uppers: boolean, flip: boolean): Piece {
+/** Küchenzeile aus 0,6-m-Modulen: Kühlschrank, Spüle, Kochfeld mit Backofen; Arbeitsplatte 0,9 m, Oberschränke ab 1,45 m. `low`: Kühlschrank unter der Platte, passt unter Fenster. */
+export function kitchenRun(p: Palette, modules: number, uppers: boolean, flip: boolean, low = false): Piece {
   const M = 0.6;
   const w = modules * M;
   const s = flip ? -1 : 1;
   const mx = (i: number) => s * (-w / 2 + M * (i + 0.5));
-  const run = w - M; // ohne Kühlschrank
-  const rx = s * (M / 2);
+  const run = low ? w : w - M; // ohne hohen Kühlschrank
+  const rx = low ? 0 : s * (M / 2);
   const parts: Part[] = [
-    rb('Kühlschrank', [M - 0.01, 1.95, 0.62], [mx(0), 0.02, 0], 0.02, p.metal),
-    bx('Kühlschrankfuge', [M - 0.03, 0.012, 0.006], [mx(0), 0.72, 0.309], p.dark, true),
-    bx('Kühlschrankgriff', [0.02, 0.5, 0.03], [mx(0) + s * 0.24, 0.85, 0.32], p.dark, true),
+    ...(low
+      ? [bx('Kühlschrank', [0.588, 0.7, 0.02], [mx(0), 0.12, 0.27], p.metal, true), bx('Kühlschrankgriff', [0.46, 0.02, 0.03], [mx(0), 0.76, 0.29], p.dark, true)]
+      : [
+          rb('Kühlschrank', [M - 0.01, 1.95, 0.62], [mx(0), 0.02, 0], 0.02, p.metal),
+          bx('Kühlschrankfuge', [M - 0.03, 0.012, 0.006], [mx(0), 0.72, 0.309], p.dark, true),
+          bx('Kühlschrankgriff', [0.02, 0.5, 0.03], [mx(0) + s * 0.24, 0.85, 0.32], p.dark, true),
+        ]),
     bx('Sockel', [run, 0.1, 0.52], [rx, 0, -0.04], p.dark, true),
     bx('Unterschränke', [run, 0.76, 0.58], [rx, 0.1, -0.03], p.wood),
     bx('Arbeitsplatte', [run, 0.04, 0.63], [rx, 0.86, -0.01], p.stone),
@@ -364,7 +368,7 @@ export function kitchenRun(p: Palette, modules: number, uppers: boolean, flip: b
       else parts.push(rb('Oberschrank', [0.59, 0.7, 0.33], [x, 1.45, -0.145], 0.008, p.front));
     }
   }
-  return piece('Küchenzeile', w, uppers ? 2.15 : 1.97, 0.65, parts, [frontClear(w, 0.65, 0.9)]);
+  return piece('Küchenzeile', w, low ? 0.98 : uppers ? 2.15 : 1.97, 0.65, parts, [frontClear(w, 0.65, 0.9)]);
 }
 export function island(p: Palette, w: number): Piece {
   const d = 0.9;

@@ -5,6 +5,7 @@
 import { AI_TOOLS } from '../../../shared/aiTools';
 import { DEFAULT_ISLAND } from '../../../shared/types';
 import { buildSystemPrompt } from '../core/prompt';
+import { PROGRAM_BASICS, PROGRAM_EXAMPLE, docsText } from '../../program/docs';
 import playbookRaw from './playbook.md?raw';
 
 const HEAD = (title: string) => `<!-- Automatisch erzeugt mit \`npm run skill\` – nicht von Hand ändern. -->\n# ${title}\n\n`;
@@ -20,5 +21,6 @@ export function skillReferenceFiles(): Record<string, string> {
     HEAD('Werkzeuge') +
     AI_TOOLS.map((t) => `## ${t.name}${t.mutates ? ' (ändert die Welt)' : ''}\n${t.description}\n`).join('\n');
   const playbook = HEAD('Playbook (mitgelieferte Tipps)') + playbookRaw.replace(/^# .*\n/, '');
-  return { 'regeln.md': regeln, 'werkzeuge.md': werkzeuge, 'playbook.md': playbook };
+  const programm = HEAD('Bauprogramme: alle Funktionen') + `${PROGRAM_BASICS}\n\n${docsText()}\n\n## Beispiel\n\n\`\`\`js\n${PROGRAM_EXAMPLE}\n\`\`\`\n`;
+  return { 'regeln.md': regeln, 'werkzeuge.md': werkzeuge, 'playbook.md': playbook, 'bauprogramm.md': programm };
 }

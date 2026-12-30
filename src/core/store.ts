@@ -8,7 +8,7 @@
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { createDefaultWorld } from '../../shared/defaultWorld';
-import type { EntitySpec, EnvironmentSpec, WorldSpec } from '../../shared/types';
+import type { EntitySpec, EnvironmentSpec, IslandSpec, WorldSpec } from '../../shared/types';
 import type { ChangeOptions, EventBus, GameMode } from './events';
 
 /** Urheber in `meta.by` für Änderungen von Hand (KI-Werkzeuge überschreiben ihn mit ihrem eigenen). */
@@ -27,6 +27,10 @@ const stampsUser = (value: Partial<EntitySpec>, options: EntityChangeOptions): b
 function touches(prev: EntitySpec, patch: Partial<EntitySpec>): boolean {
   for (const key in patch) if (prev[key as keyof EntitySpec] !== patch[key as keyof EntitySpec]) return true;
   return false;
+}
+
+export interface UndoOption {
+  undoable?: boolean;
 }
 
 export interface WorldState {
@@ -52,10 +56,17 @@ export interface WorldState {
   /** Flaches Zusammenführen auf oberster Ebene; `undefined` als Wert löscht das Feld. */
   updateEntity(id: string, patch: Partial<EntitySpec>, options?: EntityChangeOptions): void;
   removeEntity(id: string, options?: ChangeOptions): void;
-  setEnvironment(environment: EnvironmentSpec, options?: ChangeOptions): void;
+  /**
+   * Viele Objekte auf einmal: ein einziger neuer Stand, danach je Objekt das übliche Ereignis. `update` enthält ganze Objekte
+   * (vorhandene ids). Der Urheber steht im `meta` der Objekte; hier wird nichts gestempelt.
+   */
+  applyEntities(change: { add?: EntitySpec[]; update?: EntitySpec[]; remove?: string[] }, options?: ChangeOptions): void;
+  /** `undoable`: nimmt die Änderung ins Undo auf. */
+  setEnvironment(environment: EnvironmentSpec, options?: ChangeOptions & UndoOption): void;
+  setIsland(island: IslandSpec | undefined, options?: UndoOption): void;
   setMetadata(patch: Partial<WorldSpec['metadata']>): void;
   /** Setzt oder löscht (`undefined`) einen Eintrag in `world.extensions` und zählt eine dauerhafte Änderung. */
-  setExtension(key: string, value: unknown): void;
+  setExtension(key: string, value: unknown, options?: UndoOption): void;
   select(id: string | null): void;
   /** Wählt mehrere Objekte (nicht vorhandene IDs werden ignoriert); das letzte wird primär. */
   selectMany(ids: string[]): void;
@@ -160,10 +171,54 @@ export function createWorldStore(bus: EventBus): WorldStore {
       bus.emit('entity.removed', { entity, source: options.source ?? 'local', transient });
     },
 
+    applyEntities(change, options = {}) {
+      const state = get();
+      const entities = { ...state.entities };
+      const gone = new Map((change.remove ?? []).flatMap((id) => (entities[id] ? [[id, entities[id]] as const] : [])));
+      for (const id of gone.keys()) {
+        delete entities[id];
+        dragged.delete(id);
+      }
+      const added = (change.add ?? []).filter((e) => !entities[e.id] && !!(entities[e.id] = e));
+      const updated = (change.update ?? []).flatMap((entity) => {
+        const prev = entities[entity.id];
+        if (!prev || prev === entity) return [];
+        entities[entity.id] = entity;
+        return [{ entity, prev }];
+      });
+      if (gone.size + added.length + updated.length === 0) return;
+      const kept = gone.size > 0 ? state.selectedIds.filter((id) => !gone.has(id)) : state.selectedIds;
+      const [source, transient] = [options.source ?? 'local', options.transient ?? false];
+      set({
+        entities,
+        order: [...(gone.size > 0 ? state.order.filter((id) => !gone.has(id)) : state.order), ...added.map((e) => e.id)],
+        ...(kept.length !== state.selectedIds.length ? { selection: state.selection && gone.has(state.selection) ? (kept.at(-1) ?? null) : state.selection, selectedIds: kept } : {}),
+        revision: transient ? state.revision : state.revision + 1,
+      });
+      if (kept.length !== state.selectedIds.length) {
+        const now = get();
+        if (state.selection !== now.selection) bus.emit('selection.changed', { id: now.selection });
+        bus.emit('selection.multi.changed', { ids: now.selectedIds });
+      }
+      for (const entity of gone.values()) bus.emit('entity.removed', { entity, source, transient });
+      for (const { entity, prev } of updated) bus.emit('entity.changed', { entity, prev, source, transient });
+      for (const entity of added) bus.emit('entity.added', { entity, source, transient });
+    },
+
     setEnvironment(environment, options = {}) {
       const state = get();
       set({ world: { ...state.world, environment }, revision: state.revision + 1 });
+      if (options.undoable) bus.emit('world.part.changed', { part: 'environment', before: state.world.environment, after: environment });
       bus.emit('environment.changed', { environment, source: options.source ?? 'local' });
+    },
+
+    setIsland(island, options = {}) {
+      const state = get();
+      const world = { ...state.world, island };
+      if (!island) delete world.island;
+      set({ world, revision: state.revision + 1 });
+      if (options.undoable) bus.emit('world.part.changed', { part: 'island', before: state.world.island, after: island });
+      bus.emit('island.changed', { island });
     },
 
     setMetadata(patch) {
@@ -171,12 +226,13 @@ export function createWorldStore(bus: EventBus): WorldStore {
       set({ world: { ...state.world, metadata: { ...state.world.metadata, ...patch } }, revision: state.revision + 1 });
     },
 
-    setExtension(key, value) {
+    setExtension(key, value, options = {}) {
       const state = get();
       const extensions = { ...(state.world.extensions ?? {}) };
       if (value === undefined) delete extensions[key];
       else extensions[key] = value;
       set({ world: { ...state.world, extensions }, revision: state.revision + 1 });
+      if (options.undoable) bus.emit('world.part.changed', { part: `extension:${key}`, before: state.world.extensions?.[key], after: value });
     },
 
     select(id) {

@@ -5,6 +5,8 @@ import { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
 import { buildManifest, manifestFileName } from './manifest';
 import type { ExportOptions, ExportResult } from './gltf';
 
+export { ANIMATION_LIMITS } from './animation';
+
 export { buildBlenderReturnScript, buildBlenderScript } from './blenderScript';
 export { applyBlenderReturn, describeBlenderReport, diffBlenderReturn, parseBlenderReturn } from './blenderImport';
 export { exportMaterialPlan } from './materialPlan';
@@ -34,11 +36,13 @@ export interface BlenderExportOptions {
   ids?: readonly string[];
   /** Zusätzlich das Blender-Skript (.py) herunterladen. */
   withScript?: boolean;
+  /** Bewegungen aufzeichnen (Skripte, Schaukeln, Spaziergänger …). */
+  animation?: ExportOptions['animation'];
 }
 
 /** Exportiert und löst die Downloads aus. */
 export async function exportForBlender(ctx: GameContext, options: BlenderExportOptions = {}): Promise<ExportResult> {
-  const result = await exportGlb(ctx, { ids: options.ids });
+  const result = await exportGlb(ctx, { ids: options.ids, animation: options.animation });
   download(result.blob, result.fileName);
   if (options.withScript) {
     const world = ctx.store.getState().toWorldSpec();

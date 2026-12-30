@@ -173,6 +173,6 @@ describe('Prompt', () => {
     const p = buildSystemPrompt({ world: setup().store.getState().world });
     for (const d of NODE_DEFS) expect(p).toContain(d.type);
     expect(p).toContain('set_graph');
-    expect(p.length).toBeLessThan(40_000);
+    expect(p.length).toBeLessThan(42_000);
   });
 });

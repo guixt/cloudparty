@@ -22,7 +22,7 @@ describe('Claude-Skill cloudparty-bauen', () => {
   it('in SKILL.md genannte Werkzeuge gibt es wirklich', () => {
     const text = readFileSync(join(dir, 'SKILL.md'), 'utf8');
     const names = new Set(AI_TOOLS.map((t) => t.name));
-    const mentioned = [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]).filter((n) => !['radius_z', 'top_radius', 'tube_radius', 'degree_v', 'knots_u', 'knots_v', 'name_contains', 'cp_freeform', 'knot_mode'].includes(n));
+    const mentioned = [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]).filter((n) => !['radius_z', 'top_radius', 'tube_radius', 'degree_v', 'knots_u', 'knots_v', 'name_contains', 'cp_freeform', 'knot_mode', 'cut_above'].includes(n));
     for (const n of mentioned) expect(names.has(n as never), n).toBe(true);
   });
 });

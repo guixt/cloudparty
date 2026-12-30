@@ -70,11 +70,20 @@ function Slots({ ctx }: { ctx: GameContext }) {
     window.addEventListener('resize', apply);
     return () => window.removeEventListener('resize', apply);
   }, []);
+  // Bricht die Werkzeugleiste um, rücken die Leisten darüber nach oben.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = root.current?.querySelector<HTMLElement>('[data-slot="toolbar"]');
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => document.documentElement.style.setProperty('--cp-toolbar-height', `${Math.max(52, bar.offsetHeight)}px`));
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, []);
   const panels = useStore(ui.store, (state) => state.panels);
   const mode = useStore(ctx.store, (state) => state.mode);
   const bySlot = (slot: UiSlot): UiPanel[] => panels.filter((panel) => panel.slot === slot);
   return (
-    <div className={`cp-ui cp-mode-${mode}`} data-mode={mode}>
+    <div ref={root} className={`cp-ui cp-mode-${mode}`} data-mode={mode}>
       {SLOTS.map((slot) => (
         <div key={slot} className={`cp-slot cp-slot-${slot}`} data-slot={slot}>
           {bySlot(slot).map((panel) => (

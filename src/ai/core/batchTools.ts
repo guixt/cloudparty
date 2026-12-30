@@ -116,7 +116,7 @@ export const batchHandlers: Record<string, Handler> = registerHandlers({
     const ops = rawOps.map((raw, i) => {
       if (!isObj(raw)) return fail(`Schritt ${i + 1}: muss ein Objekt {tool, input} sein.`);
       const tool = str(raw.tool, `Schritt ${i + 1}: tool`, 60);
-      if (isForbiddenBatchTool(tool)) fail(`Schritt ${i + 1}: ${tool} ist in batch nicht erlaubt (batch, recipe_*, ask_user, plan_*, note_*, tool_wish).`);
+      if (isForbiddenBatchTool(tool)) fail(`Schritt ${i + 1}: ${tool} ist in batch nicht erlaubt (batch, recipe_*, ask_user, plan_*, note_*, tool_wish, program_*).`);
       const def = getToolDefinition(tool);
       if (!def) return fail(`Schritt ${i + 1}: unbekanntes Werkzeug "${tool}".`);
       if (raw.input !== undefined && !isObj(raw.input)) fail(`Schritt ${i + 1}: input muss ein Objekt sein.`);

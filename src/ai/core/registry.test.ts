@@ -92,9 +92,12 @@ const EXPECTED_ORDER: Array<[string, boolean]> = [
   ['tour_template', true],
   ['tour_check', false],
   ['tour_export', false],
+  ['program_run', true],
+  ['program_get', false],
+  ['program_remove', true],
 ];
-const EXPECTED_JSON_LENGTH = 130649;
-const EXPECTED_JSON_SHA256 = '60498dbf7941a452962b2748a93cb3c02ae9969ba8244854c01060f1f123183a';
+const EXPECTED_JSON_LENGTH = 133277;
+const EXPECTED_JSON_SHA256 = 'a399ddb97d73170ce0cb914b5e87c72fe7934bb456d5fff516397f2b2523aa6e';
 
 describe('Werkzeug-Registry', () => {
   const schemaNames = AI_TOOLS.map((t) => t.name);

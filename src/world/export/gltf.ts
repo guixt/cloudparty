@@ -17,6 +17,8 @@ import type { SiteSpec } from '../../../shared/site';
 import type { EntitySpec } from '../../../shared/types';
 import { entityIdOf, type GameContext } from '../../core/context';
 import { getSite } from '../../site/core/api';
+import { gameClock } from '../../core/clock';
+import { ANIMATION_LIMITS, MotionRecorder, buildAnimationGroup } from './animation';
 import { isBuildOnly } from '../entities/parts';
 import { placeInSite } from './manifest';
 import { exportMaterialPlan } from './materialPlan';
@@ -27,6 +29,8 @@ export const NOT_EXPORTED_REFS = new Set(['EntitySpec.light', 'EntitySpec.sound'
 export interface ExportOptions {
   /** Nur diese Entity-ids (Auswahl); sonst alle. */
   ids?: readonly string[];
+  /** Bewegungen aufzeichnen: Die Welt läuft dafür so viele Sekunden weiter, Bild für Bild. */
+  animation?: { seconds: number; fps?: number; onProgress?(done: number, total: number): void; signal?: AbortSignal };
 }
 
 export interface ExportResult {
@@ -34,6 +38,8 @@ export interface ExportResult {
   fileName: string;
   /** Anzahl exportierter Entities. */
   entities: number;
+  /** Aufgezeichnete Bewegungen: Zahl der Objekte, Dauer, Bilder je Sekunde. */
+  animation?: { objects: number; seconds: number; fps: number };
   /** Entities ohne Export (Licht, Wasser …) mit Grund. */
   skipped: { id: string; name: string; reason: string }[];
 }
@@ -135,7 +141,59 @@ interface MaterialSnapshot {
   name: string;
 }
 
+/** Bildschleife und Spieluhr ruhen: Bewegungen schrieben sonst während des Exports in die umgehängten Knoten. */
+function freeze(ctx: GameContext): () => void {
+  const engine = ctx.scene.getEngine();
+  const loops = [...engine.activeRenderLoops];
+  const held = gameClock.isHeld;
+  engine.stopRenderLoop();
+  if (!held) gameClock.hold();
+  return () => {
+    if (!held) gameClock.release();
+    for (const loop of loops) engine.runRenderLoop(loop);
+  };
+}
+
+/** Lässt die Welt weiterlaufen und merkt sich die Lagen; die Welt bleibt danach angehalten bis `close`. */
+async function record(ctx: GameContext, nodes: ReadonlyMap<string, TransformNode>, opt: NonNullable<ExportOptions['animation']>): Promise<{ recorder: MotionRecorder; seconds: number; fps: number; close(): void }> {
+  const { min, max } = ANIMATION_LIMITS.seconds;
+  const seconds = Math.min(max, Math.max(min, opt.seconds));
+  const fps = opt.fps && ANIMATION_LIMITS.fps.includes(opt.fps) ? opt.fps : ANIMATION_LIMITS.defaultFps;
+  const { openRenderSession, yieldNow } = await import('../../tour/render');
+  // Kleines Bild mit Blick in den Himmel: Gezeichnet wird nur, weil Bewegung und Physik am Bildtakt hängen.
+  const session = await openRenderSession(ctx, 32, 18, 'Bewegungen für Blender');
+  const pose = { pos: [0, 200, 0] as [number, number, number], target: [0, 300, 0.1] as [number, number, number], fov: 10, shot: 0, stop: 0 };
+  try {
+    const recorder = new MotionRecorder(nodes);
+    const total = Math.round(seconds * fps) + 1;
+    for (let i = 0; i < total; i++) {
+      if (opt.signal?.aborted) throw new Error('Export abgebrochen.');
+      await session.frame(pose, i === 0 ? 0.001 : 1000 / fps, false);
+      recorder.sample();
+      if (i % 5 === 0 || i === total - 1) opt.onProgress?.(i + 1, total);
+      await yieldNow();
+    }
+    return { recorder, seconds, fps, close: () => session.close() };
+  } catch (error) {
+    session.close();
+    throw error;
+  }
+}
+
 export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): Promise<ExportResult> {
+  const { order, entities } = ctx.store.getState();
+  const targets = selectExportEntities(order.map((id) => entities[id]).filter((e): e is EntitySpec => !!e), options.ids).chosen;
+  const nodes = new Map(targets.flatMap((e) => { const n = ctx.entityNodes.get(e.id); return n ? [[e.id, n] as const] : []; }));
+  const recorded = options.animation ? await record(ctx, nodes, options.animation) : null;
+  const thaw = recorded ? () => recorded.close() : freeze(ctx);
+  try {
+    return await writeGlb(ctx, options, recorded);
+  } finally {
+    thaw();
+  }
+}
+
+async function writeGlb(ctx: GameContext, options: ExportOptions, recorded: Awaited<ReturnType<typeof record>> | null): Promise<ExportResult> {
   const state = ctx.store.getState();
   const all = state.order.map((id) => state.entities[id]).filter((e): e is EntitySpec => !!e);
   const { chosen, skipped } = selectExportEntities(all, options.ids);
@@ -238,10 +296,16 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
     }
   }
 
+  const moving = recorded && recorded.recorder.tracks.size > 0
+    ? buildAnimationGroup(ctx.scene, recorded.recorder.tracks, ctx.entityNodes, recorded.fps, (id) => { const g = byId.get(id)?.group; return g ? groupNodeOf.get(g)?.position : undefined; })
+    : null;
+  const recordedAnimations = new Set(moving?.targetedAnimations.map((t) => t.animation));
+
   try {
     const data = await GLTF2Export.GLBAsync(ctx.scene, baseName, {
       shouldExportNode,
-      shouldExportAnimation: () => false,
+      shouldExportAnimation: (animation) => recordedAnimations.has(animation),
+      animationSampleRate: 1 / (recorded?.fps ?? 60),
       exportWithoutWaitingForScene: true,
       metadataSelector: (metadata: { entityId?: string } | null | undefined) => {
         const entity = metadata?.entityId ? byId.get(metadata.entityId) : undefined;
@@ -254,8 +318,9 @@ export async function exportGlb(ctx: GameContext, options: ExportOptions = {}): 
     const file = Object.entries(data.files).find(([name]) => name.endsWith('.glb'));
     if (!file) throw new Error('Der Export hat keine .glb-Datei geliefert.');
     const blob = file[1] instanceof Blob ? file[1] : new Blob([file[1]], { type: 'model/gltf-binary' });
-    return { blob, fileName: `${baseName}.glb`, entities: chosen.length, skipped };
+    return { blob, fileName: `${baseName}.glb`, entities: chosen.length, skipped, ...(recorded ? { animation: { objects: recorded.recorder.tracks.size, seconds: recorded.seconds, fps: recorded.fps } } : {}) };
   } finally {
+    moving?.dispose();
     for (const r of renamed) {
       r.node.parent = r.parent;
       if (r.pose) restorePose(r.node as TransformNode, r.pose);

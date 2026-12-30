@@ -84,7 +84,10 @@ export type AiToolName =
   | 'tour_set'
   | 'tour_template'
   | 'tour_check'
-  | 'tour_export';
+  | 'tour_export'
+  | 'program_run'
+  | 'program_get'
+  | 'program_remove';
 
 export interface AiToolDefinition {
   name: AiToolName;

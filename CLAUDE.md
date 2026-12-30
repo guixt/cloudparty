@@ -24,6 +24,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - `src/plan/` – Pläne für lange KI-Aufträge (`core`, `editor`, `run`).
 - `src/graph/` – Logik-Graph-Editor und KI-Unterstützung (`editor`, `ai`).
 - `src/site/` – Bauplan (`core` Zugriff, `ui` Overlay und Abschnitt, `templates` Möblierung); Vertrag `shared/site.ts`, Doku `docs/bauplan.md`.
+- `src/program/` – Bauprogramme: `runtime/` (läuft im Worker: Haus, Möbel, Park, Formen), `apply.ts` (Neulauf ändert nur Unterschiede), `docs.ts` (Beschreibung aller Funktionen), `ui/`; Vertrag `shared/program.ts`, Doku `docs/bauprogramm.md`.
 - `src/tour/` – Kamerafahrten und Video-Export; Vertrag `shared/tour.ts`, Doku `docs/kamerafahrt.md`.
 - `src/world/sound/` – Klang-Objekte, Bewegung im Takt (`state.motion`), Tonspur fürs Video; Vertrag `shared/sound.ts`, Doku `docs/klang.md`.
 - `src/library/` – Bibliothek wiederverwendbarer Objekte und Gruppen.
@@ -56,6 +57,7 @@ Browser-Nachbau von Cloud Party: React + Vite + TypeScript, Babylon.js 9 + Havok
 - Fenster und schwere Bibliotheken (CodeMirror, glTF) laden über `src/ui/lazy.tsx` bzw. dynamischen Import; nicht statisch importieren.
 - Was sich mit der Zeit bewegt, liest `gameClock.now()` (`src/core/clock.ts`), nie `performance.now()`; sonst ruckelt es im Video-Export.
 - Hilfsobjekte im Baumodus mit `markBuildOnly` kennzeichnen, sonst stehen sie in `look`-Bildern.
+- Bauprogramme: Neue Funktionen in `runtime/api.ts` und `docs.ts` eintragen (Test prüft beides). Ein Ort mit zwei Zahlen ist `[x, z]`, Höhe nur als `[x, y, z]`.
 - `localStorage`-Schlüssel der KI stehen in `AI_STORAGE_KEYS` (`shared/aiTools/limits.ts`).
 
 ## So prüfst du eine Änderung

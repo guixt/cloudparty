@@ -3,7 +3,7 @@
  */
 import { DEFAULT_APPEARANCE, type AvatarAppearance, type AvatarMotion, type AvatarNetState, type EmoteState } from '../../shared/avatar';
 import { FREEFORM_REF, sanitizeFreeformState } from '../../shared/freeform';
-import { MAX_CHAT_LENGTH, type ClientMessage } from '../../shared/protocol';
+import { ENTITY_BATCH, MAX_CHAT_LENGTH, type ClientMessage } from '../../shared/protocol';
 import { ENTITY_META_MAX_LENGTH, type EntitySpec, type EnvironmentSpec } from '../../shared/types';
 
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -157,6 +157,18 @@ export function validateClientMessage(raw: unknown): Validated<ClientMessage> {
     case 'entity.remove': {
       if (typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > 80) return fail('Ungültige Objekt-ID.');
       return ok({ type: 'entity.remove', id: raw.id });
+    }
+    case 'entity.batch': {
+      const [up, gone] = [raw.upsert, raw.remove];
+      if (!Array.isArray(up) || !Array.isArray(gone) || up.length + gone.length > ENTITY_BATCH.items) return fail('Ungültige Sammelnachricht.');
+      if (!gone.every((id) => typeof id === 'string' && id.length >= 1 && id.length <= 80)) return fail('Ungültige Objekt-ID.');
+      const upsert: EntitySpec[] = [];
+      for (const e of up) {
+        const entity = validateEntity(e);
+        if (!entity.ok) return entity;
+        upsert.push(entity.value);
+      }
+      return ok({ type: 'entity.batch', upsert, remove: gone as string[] });
     }
     case 'environment': {
       const environment = validateEnvironment(raw.environment);

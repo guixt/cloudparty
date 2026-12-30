@@ -8,7 +8,7 @@ import type { NotesCtx } from './store';
 
 /** Werkzeuge, die in Rezeptschritten nicht vorkommen dürfen (Rekursion, Rückfragen, Erfahrungsbuch, Pläne). */
 export function isForbiddenStepTool(name: string): boolean {
-  return /^(recipe_|note_|plan_)/.test(name) || name === 'ask_user' || name === 'tool_wish';
+  return /^(recipe_|note_|plan_|program_)/.test(name) || name === 'ask_user' || name === 'tool_wish';
 }
 /** Höchste Größe der Eingabe eines Schritts (als JSON), gegen manipulierte Daten. */
 const MAX_STEP_JSON = 8000;

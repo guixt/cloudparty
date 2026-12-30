@@ -1,6 +1,7 @@
 /**
  * Blender-Skript (Option C): richtet nach dem Import der .glb Collections, Sonne, Himmel, Kamera und eine einfache Insel ein.
- * Liegt das Export-Manifest daneben, kommen Punktlichter und Collections je Geschoss (mit den Gruppen darunter) dazu.
+ * Liegt das Export-Manifest daneben, kommen Punktlichter und Collections je Geschoss (mit den Gruppen darunter) dazu,
+ * außerdem jede Kamerafahrt als bewegte Kamera; die Bewegungen der Objekte stehen als Animation in der .glb.
  * Das Skript wird als Text erzeugt (reine Funktion, testbar); ausgeführt wird es in Blenders Skript-Fenster (Alt+P).
  * Koordinaten: Der Babylon-Exporter spiegelt X (links- → rechtshändig, glTF = (−x, y, z)); der Blender-Import macht daraus (x, −z, y). Insgesamt Blender = (−x, −z, y).
  */
@@ -120,6 +121,31 @@ def add_point_light(item, coll):
         obj.hide_render = True
     coll.objects.link(obj)
 
+def add_camera(item, coll):
+    # Kamerafahrt: je Bild Ort, Blickziel und senkrechter Bildwinkel
+    data = bpy.data.cameras.new(item["name"])
+    data.sensor_fit = 'VERTICAL'
+    data.clip_end = 2000
+    cam = bpy.data.objects.new(item["name"], data)
+    cam["cp_tour"] = item["id"]
+    cam.rotation_mode = 'QUATERNION'
+    coll.objects.link(cam)
+    last = None
+    for i, values in enumerate(item["frames"]):
+        cam.location = values[0:3]
+        look = Vector(values[3:6]) - Vector(values[0:3])
+        if look.length > 1e-6:
+            turn = look.to_track_quat('-Z', 'Y')
+            if last is not None and turn.dot(last) < 0:
+                turn.negate()
+            last = turn
+            cam.rotation_quaternion = turn
+        data.angle_y = math.radians(values[6])
+        cam.keyframe_insert("location", frame=i)
+        cam.keyframe_insert("rotation_quaternion", frame=i)
+        data.keyframe_insert("lens", frame=i)
+    return cam
+
 def import_glb(path):
     # Mehrere Aufrufarten, weil sich die Operator-Parameter zwischen Blender-Versionen unterscheiden.
     folder, name = os.path.split(path)
@@ -141,6 +167,13 @@ def import_glb(path):
 def main():
     path = os.path.normpath(GLB_PATH or find_file(GLB_NAME))
     print("Cloudparty: suche", path, "vorhanden:", os.path.exists(path), "Größe:", os.path.getsize(path) if os.path.exists(path) else "-")
+    manifest = load_manifest() or {}
+    animation = manifest.get("animation")
+    cameras = manifest.get("cameras", [])
+    # Bildrate vor dem Import setzen: Der Importer rechnet die Zeiten der Bewegungen damit in Bilder um.
+    if animation or cameras:
+        bpy.context.scene.render.fps = int(animation["fps"] if animation else cameras[0]["fps"])
+        bpy.context.scene.render.fps_base = 1.0
     already = [o for o in bpy.data.objects if o.get("cp_id") is not None]
     if not already:
         if not os.path.exists(path):
@@ -170,7 +203,6 @@ def main():
         print("Beziehungslinien nicht ausgeblendet:", error)
 
     # Collections nach Gruppen (Eigenschaft cp_group_name aus dem Export); mit Manifest liegen sie unter ihrem Geschoss.
-    manifest = load_manifest() or {}
     objects = manifest.get("objects", [])
     lights = manifest.get("lights", [])
     level_of = {item["id"]: item.get("level") for item in objects}
@@ -279,6 +311,18 @@ def main():
     track.up_axis = 'UP_Y'
     scene.camera = cam
 
+    # Kamerafahrten aus der Welt; die erste wird die aktive Kamera
+    known = {obj.get("cp_tour"): obj for obj in bpy.data.objects if obj.get("cp_tour")}
+    for index, item in enumerate(cameras):
+        tour_cam = known.get(item["id"]) or add_camera(item, collection_in(scene.collection, "Kamerafahrten", "tours"))
+        if index == 0:
+            scene.camera = tour_cam
+    if animation or cameras:
+        last_frame = round(animation["seconds"] * animation["fps"]) if animation else 0
+        scene.frame_start = 0
+        scene.frame_end = max([last_frame] + [len(item["frames"]) - 1 for item in cameras[:1]])
+        scene.frame_set(0)
+
     # Renderer (EEVEE; Name hängt von der Blender-Version ab)
     for engine in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE'):
         try:
@@ -287,7 +331,7 @@ def main():
         except TypeError:
             continue
 
-    print("Cloudparty-Import fertig:", len(imported), "Objekte,", len(groups), "Gruppen,", len(level_colls), "Geschosse,", len(lights), "Lichter")
+    print("Cloudparty-Import fertig:", len(imported), "Objekte,", len(groups), "Gruppen,", len(level_colls), "Geschosse,", len(lights), "Lichter,", len(cameras), "Kamerafahrten,", animation["objects"] if animation else 0, "bewegte Objekte")
 
 main()
 `;

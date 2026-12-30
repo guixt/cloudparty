@@ -2,12 +2,12 @@
  * Verbindet Store/Bus mit dem Netz: ausgehende Änderungen, eingehende
  * Nachrichten, entfernte Avatare, Chat. Eigener Zustand nur hier.
  */
-import { AVATAR_SEND_RATE, MAX_CHAT_LENGTH, type ClientMessage, type ServerMessage } from '../../shared/protocol';
+import { AVATAR_SEND_RATE, ENTITY_BATCH, MAX_CHAT_LENGTH, type ClientMessage, type ServerMessage } from '../../shared/protocol';
 import type { AvatarNetState } from '../../shared/avatar';
 import type { EntitySpec } from '../../shared/types';
 import type { GameContext } from '../core/context';
 import { Connection, toWsUrl, type ConnectionState, type SocketLike } from './connection';
-import { Coalescer } from './outgoing';
+import { BatchQueue, Coalescer } from './outgoing';
 import { RemoteAvatars } from './remoteAvatars';
 import { netStore } from './netStore';
 import type { TagLayer } from './nameTags';
@@ -70,6 +70,11 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
     conn.send(msg);
   });
 
+  /** Einzelne Änderungen gehen sofort raus, viele auf einmal gesammelt (sonst greift die Ratenbegrenzung des Servers). */
+  const batch = new BatchQueue((msg) => {
+    if (canSendBuild()) conn.send(msg);
+  }, ENTITY_BATCH);
+
   function status() {
     const phase = conn.state.phase;
     return {
@@ -129,6 +134,7 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
       case 'welcome': {
         clearRemote();
         out.clear();
+        batch.clear();
         everWelcomed = true;
         ctx.localAvatar.identity.id = msg.selfId;
         store.getState().loadWorld(msg.world);
@@ -164,6 +170,11 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
       case 'entity.remove':
         store.getState().removeEntity(msg.id, { source: 'remote' });
         break;
+      case 'entity.batch': {
+        const { entities, applyEntities } = store.getState();
+        applyEntities({ remove: msg.remove, update: msg.upsert.filter((e) => entities[e.id]), add: msg.upsert.filter((e) => !entities[e.id]) }, { source: 'remote' });
+        break;
+      }
       case 'environment':
         store.getState().setEnvironment(msg.environment, { source: 'remote' });
         break;
@@ -181,6 +192,7 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
     if (wasOnline && state.phase !== 'online') {
       clearRemote();
       out.clear();
+      batch.clear();
       if (!explicit) {
         bus.emit('ui.toast', { text: 'Verbindung verloren – verbinde neu …', kind: 'error' });
       }
@@ -212,14 +224,18 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
     if (!canSendBuild()) return;
     const msg: ClientMessage = { type: 'entity.upsert', entity };
     if (transient) out.push(`entity:${entity.id}`, msg, TRANSIENT_INTERVAL_MS);
-    else out.sendNow(`entity:${entity.id}`, msg);
+    else {
+      out.cancel(`entity:${entity.id}`);
+      batch.upsert(entity);
+    }
   };
   offs.push(
     bus.on('entity.added', (e) => e.source !== 'remote' && sendEntity(e.entity, e.transient)),
     bus.on('entity.changed', (e) => e.source !== 'remote' && sendEntity(e.entity, e.transient)),
     bus.on('entity.removed', (e) => {
       if (e.source === 'remote' || !canSendBuild()) return;
-      out.sendNow(`entity:${e.entity.id}`, { type: 'entity.remove', id: e.entity.id });
+      out.cancel(`entity:${e.entity.id}`);
+      batch.remove(e.entity.id);
     }),
     bus.on('environment.changed', (e) => {
       if (e.source === 'remote' || !canSendBuild()) return;
@@ -310,6 +326,7 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
     conn.disconnect();
     clearRemote();
     out.clear();
+    batch.clear();
     store.getState().setCanBuild(true);
     publishStatus();
   }
@@ -328,6 +345,7 @@ export function createSync(ctx: GameContext, tags: TagLayer, createSocket: (url:
       explicit = true;
       conn.disconnect();
       out.clear();
+      batch.clear();
       clearRemote();
       for (const key of entityKeys) tags.remove(key);
     },

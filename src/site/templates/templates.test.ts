@@ -16,6 +16,18 @@ const TYPICAL: Record<TemplateName, { size: Vec2; must: RegExp[] }> = {
   kueche: { size: [4.5, 4], must: [/Küchenzeile/, /Esstisch/] },
   buero: { size: [4, 4], must: [/Schreibtisch/, /Bürostuhl/, /Aktenschrank/] },
   restaurant: { size: [10, 8], must: [/Tisch für/, /Theke/] },
+  schlafzimmer: { size: [4.5, 5], must: [/bett/i, /Kleiderschrank/, /Nachttisch/, /Kommode/] },
+  kinderzimmer: { size: [4, 4], must: [/bett/i, /Schreibtisch/, /Kleiderschrank/, /Spielzeugregal/] },
+  esszimmer: { size: [4.5, 5], must: [/Esstisch/, /Stuhl/, /Kommode/] },
+  flur: { size: [3, 4], must: [/Garderobe/] },
+  ankleide: { size: [3, 3.5], must: [/Offener Kleiderschrank/] },
+  bibliothek: { size: [5, 4.5], must: [/Regal/, /Sessel/] },
+  hauswirtschaft: { size: [2.8, 3], must: [/Waschmaschine/, /Wäscheregal/, /Ausgussbecken/] },
+  fitness: { size: [4.5, 5], must: [/Laufband/, /Hantelregal/, /Hantelbank/] },
+  musikzimmer: { size: [6, 5.5], must: [/Flügel/, /Sofa/, /lautsprecher/i] },
+  heimkino: { size: [5, 6], must: [/Leinwand/, /Kinosessel/] },
+  garage: { size: [6, 6.5], must: [/Auto/] },
+  terrasse: { size: [6, 5], must: [/Tisch mit Sonnenschirm|Loungesofa/] },
 };
 
 /** Unabhängige Prüfung: alles im Raum, nichts überschneidet sich, Türen und Bewegungsflächen frei. */

@@ -9,6 +9,8 @@ import type { EntitySpec, MaterialSpec, Quat, Vec3 } from '../../../shared/types
 import { rotateVec } from '../../ai/core/buildGeometry';
 import { INTENDED_KEY, categoryOf, freeformHull, readIntended, type IntendedOverlaps } from '../../ai/core/overlap';
 import type { GameContext } from '../../core/context';
+import { getTours } from '../../tour/api';
+import { ANIMATION_LIMITS, cameraPath } from './animation';
 import { getSite } from '../../site/core/api';
 import { lightColor } from '../entities/materials';
 import { getPrefab } from '../entities/prefabs';
@@ -160,6 +162,9 @@ export function buildManifest(ctx: Pick<GameContext, 'store'>, result: ExportRes
     water: effects('EntitySpec.water', 'EntitySpec.waterfall'),
     mirrors: effects('EntitySpec.mirror'),
     spawns: effects('EntitySpec.avatar-spawn'),
+    ...(result.animation ? { animation: result.animation } : {}),
+    // Kamerafahrten als fertige Bilder; das Blender-Skript legt daraus Kameras an.
+    cameras: wanted ? [] : getTours(ctx).flatMap((t) => cameraPath(t, result.animation?.fps ?? ANIMATION_LIMITS.defaultFps) ?? []),
     intended: intendedFor(world.extensions?.[INTENDED_KEY], all),
     scripts: scripted.map((e) => ({ id: e.id, ...(e.name ? { name: e.name } : {}), enabled: e.script!.enabled, length: e.script!.source.length, source: e.script!.source })),
   };

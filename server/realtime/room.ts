@@ -3,8 +3,8 @@
  * Nachrichtenbehandlung. Ergebnisse sind Listen von Ausgangsnachrichten.
  */
 import type { AvatarAppearance, AvatarNetState } from '../../shared/avatar';
-import { MAX_AVATARS_PER_ISLAND, MAX_CHAT_LENGTH, type ClientMessage, type RemoteAvatarInfo, type ServerMessage } from '../../shared/protocol';
-import type { WorldSpec } from '../../shared/types';
+import { ENTITY_BATCH, MAX_AVATARS_PER_ISLAND, MAX_CHAT_LENGTH, type ClientMessage, type RemoteAvatarInfo, type ServerMessage } from '../../shared/protocol';
+import type { EntitySpec, WorldSpec } from '../../shared/types';
 import { RateLimiter } from './rateLimit';
 
 /** Höchstzahl Objekte je Insel auf dem Server (Umgebungsvariable CLOUDPARTY_MAX_ENTITIES überschreibt). */
@@ -28,6 +28,7 @@ export interface Member {
   avatarLimit: RateLimiter;
   chatLimit: RateLimiter;
   buildLimit: RateLimiter;
+  batchLimit: RateLimiter;
   signalLimit: RateLimiter;
   errorAt: Partial<Record<ErrorCode, number>>;
 }
@@ -86,6 +87,7 @@ export class Room {
       avatarLimit: new RateLimiter(30, 1000),
       chatLimit: new RateLimiter(5, 5000),
       buildLimit: new RateLimiter(60, 1000),
+      batchLimit: new RateLimiter(ENTITY_BATCH.perSecond, 1000),
       signalLimit: new RateLimiter(30, 1000),
       errorAt: {},
     };
@@ -140,11 +142,12 @@ export class Room {
       case 'entity.upsert':
       case 'entity.remove':
       case 'environment':
+      case 'entity.batch':
         return this.build(m, msg, now);
     }
   }
 
-  private build(m: Member, msg: Extract<ClientMessage, { type: 'entity.upsert' | 'entity.remove' | 'environment' }>, now: number): Outgoing[] {
+  private build(m: Member, msg: Extract<ClientMessage, { type: 'entity.upsert' | 'entity.remove' | 'entity.batch' | 'environment' }>, now: number): Outgoing[] {
     const reply = (message: ServerMessage): Outgoing => ({ to: [m.id], msg: message });
     if (!this.opts.canBuild(m.userId)) {
       const out = this.error(m, 'forbidden', 'Du hast auf dieser Insel kein Baurecht.', now);
@@ -155,15 +158,23 @@ export class Room {
       } else if (msg.type === 'entity.remove') {
         const current = this.world.entities.find((e) => e.id === msg.id);
         if (current) out.push(reply({ type: 'entity.upsert', entity: current, by: 'server' }));
+      } else if (msg.type === 'entity.batch') {
+        out.push(reply(this.stateOf([...msg.upsert.map((e) => e.id), ...msg.remove])));
       } else {
         out.push(reply({ type: 'environment', environment: this.world.environment, by: 'server' }));
       }
       return out;
     }
-    if (!m.buildLimit.allow(now)) return this.error(m, 'rate-limit', 'Zu viele Bauaktionen auf einmal.', now);
+    const limit = msg.type === 'entity.batch' ? m.batchLimit : m.buildLimit;
+    if (!limit.allow(now)) {
+      const out = this.error(m, 'rate-limit', 'Zu viele Bauaktionen auf einmal.', now);
+      if (msg.type === 'entity.batch') out.push(reply(this.stateOf([...msg.upsert.map((e) => e.id), ...msg.remove])));
+      return out;
+    }
     const others = this.others(m.id);
     const relay = (message: ServerMessage): Outgoing[] => (others.length ? [{ to: others, msg: message }] : []);
 
+    if (msg.type === 'entity.batch') return this.batch(m, msg, now, relay, reply);
     if (msg.type === 'entity.upsert') {
       const index = this.world.entities.findIndex((e) => e.id === msg.entity.id);
       if (index >= 0) this.world.entities[index] = msg.entity;
@@ -188,6 +199,39 @@ export class Room {
     this.world.environment = msg.environment;
     this.dirty = true;
     return relay({ type: 'environment', environment: msg.environment, by: m.id });
+  }
+
+  /** Aktueller Stand der genannten Objekte (nimmt abgelehnte Änderungen beim Absender zurück). */
+  private stateOf(ids: string[]): Extract<ServerMessage, { type: 'entity.batch' }> {
+    const want = new Set(ids);
+    const upsert = this.world.entities.filter((e) => want.has(e.id));
+    for (const e of upsert) want.delete(e.id);
+    return { type: 'entity.batch', upsert, remove: [...want], by: 'server' };
+  }
+  private batch(m: Member, msg: Extract<ClientMessage, { type: 'entity.batch' }>, now: number, relay: (msg: ServerMessage) => Outgoing[], reply: (msg: ServerMessage) => Outgoing): Outgoing[] {
+    const max = this.opts.maxEntities ?? MAX_ENTITIES_PER_ISLAND;
+    const gone = new Set(msg.remove);
+    const entities = gone.size > 0 ? this.world.entities.filter((e) => !gone.has(e.id)) : this.world.entities;
+    const index = new Map(entities.map((e, i) => [e.id, i]));
+    const kept: EntitySpec[] = [];
+    const refused: string[] = [];
+    for (const e of msg.upsert) {
+      const i = index.get(e.id);
+      if (i !== undefined) entities[i] = e;
+      else if (entities.length >= max) {
+        refused.push(e.id);
+        continue;
+      } else {
+        index.set(e.id, entities.length);
+        entities.push(e);
+      }
+      kept.push(e);
+    }
+    this.world.entities = entities;
+    this.dirty = true;
+    const out = kept.length + msg.remove.length > 0 ? relay({ type: 'entity.batch', upsert: kept, remove: msg.remove, by: m.id }) : [];
+    if (refused.length > 0) out.push(...this.error(m, 'bad-request', `Diese Insel hat die Höchstzahl von ${max} Objekten erreicht.`, now), reply({ type: 'entity.batch', upsert: [], remove: refused, by: 'server' }));
+    return out;
   }
 
   /** Ein Takt: ein avatar.update je geändertem Mitglied (an alle anderen). */

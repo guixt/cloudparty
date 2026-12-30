@@ -4,7 +4,7 @@
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { AvatarState } from '../../shared/avatar';
-import type { EntitySpec, EnvironmentSpec, Vec3, WorldSpec } from '../../shared/types';
+import type { EntitySpec, EnvironmentSpec, IslandSpec, Vec3, WorldSpec } from '../../shared/types';
 
 /** Woher eine Änderung am Store stammt. */
 export type ChangeSource = 'local' | 'remote' | 'script' | 'system';
@@ -14,6 +14,8 @@ export interface ChangeOptions {
   /** true = Zwischenstand (z. B. während des Ziehens); nicht speichern, nicht ins Undo. */
   transient?: boolean;
 }
+/** Teil der Welt außerhalb der Objekte. */
+export type WorldPart = 'environment' | 'island' | `extension:${string}`;
 export type GameMode = 'play' | 'build';
 export interface AvatarRef {
   id: string;
@@ -27,6 +29,18 @@ export interface GameEvents {
   'entity.changed': { entity: EntitySpec; prev: EntitySpec; source: ChangeSource; transient: boolean };
   'entity.removed': { entity: EntitySpec; source: ChangeSource; transient: boolean };
   'environment.changed': { environment: EnvironmentSpec; source: ChangeSource };
+  /** Umkehrbare Änderung an Umgebung, Insel oder einer Extension (nur mit `undoable`); Undo spielt `before` zurück. */
+  'world.part.changed': { part: WorldPart; before: unknown; after: unknown };
+  /** Undo/Redo hat eine Extension zurückgespielt: Module lesen ihren Stand neu. */
+  /** Liste oder Lauf der Bauprogramme hat sich geändert (src/program). */
+  'program.changed': { id?: string };
+  /** Fortschritt eines Programmlaufs; `text` null = fertig. */
+  'program.progress': { id: string; text: string | null };
+  /** Öffnet das Fenster der Bauprogramme, auf Wunsch mit einem Programm. */
+  'ui.openPrograms': { id?: string };
+  'extension.restored': { key: string };
+  /** Größe oder Form der Insel hat sich geändert (Neuaufbau durch die Umgebung). */
+  'island.changed': { island: IslandSpec | undefined };
   'selection.changed': { id: string | null };
   /** Die Menge der gewählten Objekte hat sich geändert (Mehrfachauswahl). */
   'selection.multi.changed': { ids: string[] };

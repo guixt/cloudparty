@@ -5,6 +5,7 @@ import { promptRecipesSection } from './promptRecipes';
 import { promptReflectSection } from './promptReflect';
 import { promptShapesSection } from './promptShapes';
 import { promptSiteSection } from './promptSite';
+import { promptProgramSection } from './promptProgram';
 import { promptTourSection } from './promptTour';
 import { promptLayoutSection } from './promptLayout';
 import { AI_LIMITS } from '../../../shared/aiTools';
@@ -77,7 +78,7 @@ export function buildSystemPrompt(state: Pick<WorldState, 'world'>, opts: { maxO
 
 /** Zusätzliche Abschnitte (Erfahrungsbuch, Rückfragen, Rezepte, Lernschritt); jede Einheit pflegt ihre eigene Datei. */
 function extraPromptSections(): string {
-  return [promptNotesSection(), promptAskSection(), promptRecipesSection(), promptReflectSection(), promptShapesSection(), promptSiteSection(), promptLayoutSection(), promptTourSection()].filter((s) => s !== '').map((s) => `\n\n${s}`).join('');
+  return [promptNotesSection(), promptAskSection(), promptRecipesSection(), promptReflectSection(), promptShapesSection(), promptSiteSection(), promptLayoutSection(), promptTourSection(), promptProgramSection()].filter((s) => s !== '').map((s) => `\n\n${s}`).join('');
 }
 
 function buildBasePrompt(state: Pick<WorldState, 'world'>, opts: { maxOutputTokens?: number } = {}): string {

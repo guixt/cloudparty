@@ -1,19 +1,23 @@
-/** Die Raumvorlagen: Hotelzimmer, Bad, Wohnzimmer, Küche, Büro, Restaurant. Reine Funktionen: Raum + Startwert → Möbel mit Lage. */
-import { armchair, bar, bed, bistroTable, cabinet, ceilingLamp, chair, coffeeTable, desk, floorLamp, handBasin, island, kitchenRun, luggageBench, nightstand, officeChair, picture, plant, rug, shelf, shower, sideTable, sofa, stool, table, toilet, towelRail, tub, tvBoard, wardrobe, washstand, wallTv, whiteboard, type Palette } from './furniture';
+/** Die Raumvorlagen: Hotelzimmer, Bad, Wohnzimmer, Küche, Büro, Restaurant; weitere Wohnräume in homeTemplates.ts. Reine Funktionen: Raum + Startwert → Möbel mit Lage. */
+import { bar, bed, bistroTable, cabinet, chair, desk, handBasin, island, kitchenRun, luggageBench, nightstand, officeChair, picture, rug, shelf, shower, sideTable, sofa, stool, table, toilet, towelRail, tub, tvBoard, wardrobe, washstand, wallTv, whiteboard, type Palette } from './furniture';
+import { HOME_TEMPLATES } from './homeTemplates';
+import { SOFA_DEPTH, addLight, decorate, diningSet, facing, it, joinShelves, lounge, range, single, sofaGroup, wallLen, withAisle, wrap, type Kit } from './kit';
 import { polygonArea } from '../../../shared/site';
-import { HEAD, Planner, type Candidate, type Score } from './planner';
-import type { Anchor, Layout, LayoutStyle, Piece, PlacedPiece, Room, Suite, SuiteItem, TemplateOptions } from './types';
+import { Planner, type Score } from './planner';
+import { LAYOUT_STYLES, type Anchor, type Layout, type LayoutStyle, type Piece, type Room, type Suite, type TemplateOptions } from './types';
 
-export const TEMPLATE_NAMES = ['hotelzimmer', 'bad', 'wohnzimmer', 'kueche', 'buero', 'restaurant'] as const;
+export const LAYOUT_STYLES_LIST: readonly LayoutStyle[] = LAYOUT_STYLES;
+
+export const TEMPLATE_NAMES = ['hotelzimmer', 'bad', 'wohnzimmer', 'kueche', 'buero', 'restaurant', 'schlafzimmer', 'kinderzimmer', 'esszimmer', 'flur', 'ankleide', 'bibliothek', 'hauswirtschaft', 'fitness', 'musikzimmer', 'heimkino', 'garage', 'terrasse'] as const;
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 
-const ACCENTS: Record<LayoutStyle, string[]> = {
+export const ACCENTS: Record<LayoutStyle, string[]> = {
   hell: ['#5b7a8c', '#7f8a62', '#b07c5e', '#6c7196'],
   natur: ['#616f43', '#9c5a34', '#87703f', '#446a62'],
   dunkel: ['#74452a', '#2f4f4a', '#672f35', '#3b4a66'],
   farbig: ['#cc6420', '#1f7884', '#bd9a22', '#a03a57'],
 };
-function palette(style: LayoutStyle, accent: string): Palette {
+export function palette(style: LayoutStyle, accent: string): Palette {
   const metal = { color: '#4a4d50', metallic: 0.6, roughness: 0.4 };
   const base = {
     hell: { wood: '#b9945f', dark: '#4d4843', fabric: '#8f8b84', soft: '#a5a19a', linen: '#d9d5cc', front: '#d2cec6', stone: '#aeaaa3', rug: '#8c8578' },
@@ -25,54 +29,6 @@ function palette(style: LayoutStyle, accent: string): Palette {
   return { wood: m(base.wood, 0.6), dark: m(base.dark, 0.7), fabric: m(base.fabric, 0.95), soft: m(base.soft, 0.95), accent: m(accent, 0.9), linen: m(base.linen, 0.95), metal, front: m(base.front, 0.5), stone: m(base.stone, 0.35), rug: m(base.rug, 1) };
 }
 
-const it = (piece: Piece, x: number, z: number, yaw = 0, optional = false): SuiteItem => ({ piece, x, z, ...(yaw ? { yaw } : {}), ...(optional ? { optional } : {}) });
-/** Ein Möbel mit dem Rücken an der Wand. */
-const single = (piece: Piece): Suite => ({ items: [it(piece, 0, piece.d / 2)] });
-const free = (piece: Piece): Suite => ({ items: [it(piece, 0, 0)] });
-const range = (n: number) => Array.from({ length: n }, (_, i) => i);
-
-/** Esstisch mit Stühlen an den Längsseiten, Mitte im Ursprung. */
-function diningSet(t: Piece, makeChair: () => Piece, ends = false): Suite {
-  const n = Math.max(1, Math.floor((t.w - 0.2) / (makeChair().w + 0.04)));
-  const z = t.d / 2 + 0.14;
-  const items = [it(t, 0, 0)];
-  for (const i of range(n)) {
-    const x = (i - (n - 1) / 2) * ((t.w - 0.2) / n);
-    items.push(it(makeChair(), x, -z), it(makeChair(), x, z, 180));
-  }
-  if (ends) items.push(it(makeChair(), -t.w / 2 - 0.14, 0, 90, true), it(makeChair(), t.w / 2 + 0.14, 0, -90, true));
-  return { items };
-}
-
-interface Kit {
-  p: Planner;
-  pal: Palette;
-  o: TemplateOptions;
-  /** Nummer des Versuchs (kleine Bäder: andere Reihenfolge). */
-  attempt: number;
-  /** Ecken bevorzugen. */
-  corner: Score;
-  farFromDoor: Score;
-}
-
-function addLight(k: Kit, at: { x: number; z: number; yaw: number }[] = [{ x: k.p.center[0], z: k.p.center[1], yaw: 0 }], drop = 0.35, dia = 0.45, name?: string): void {
-  const h = k.p.room.height;
-  if (h < 2.3) return;
-  const range = Math.max(6, Math.min(16, Math.sqrt(k.p.area) * 2.2));
-  const label = name ?? 'Deckenlampe';
-  // Unterkante mindestens auf Kopfhöhe (HEAD), sonst zählt die Lampe als Hindernis
-  at.forEach((a, i) => {
-    const lamp = ceilingLamp(k.pal, h, Math.min(drop, h - 0.04 - HEAD), dia, i === 0 && k.o.light !== false ? { intensity: 0.55, range } : null, label);
-    if (!k.p.exact(lamp, a)) k.p.skipped.push(label);
-  });
-}
-function decorate(k: Kit, plants: number, pictures: number): void {
-  for (let i = 0; i < plants; i++) k.p.atWall('Zimmerpflanze', [single(plant(k.pal, k.p.rng))], (c) => k.corner(c) * 2, true);
-  for (let i = 0; i < pictures; i++) k.p.atWall('Wandbild', [{ items: [it(picture(k.pal, 0.7, 0.9, 1.2), 0, 0.025)] }], (c) => 2 - Math.abs(c.along - 0.5) * 3, true);
-}
-const wallLen = (c: Candidate) => c.wall?.len ?? 0;
-
-// ---------------------------------------------------------------- Vorlagen
 
 function hotelzimmer(k: Kit): void {
   const { p, pal, o } = k;
@@ -112,25 +68,6 @@ function hotelzimmer(k: Kit): void {
   addLight(k);
   decorate(k, p.area > 16 ? 1 : 0, p.area > 20 ? 1 : 0);
 }
-const wrap = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
-/** Bewertung: gegenüber von `a` und möglichst auf dessen Achse. */
-function facing(a: Anchor | undefined): Score {
-  return (c) => {
-    if (!a) return 0;
-    const turned = Math.abs(wrap(c.anchor.yaw - a.yaw));
-    const r = (a.yaw * Math.PI) / 180;
-    const off = Math.abs((c.anchor.x - a.x) * Math.cos(r) - (c.anchor.z - a.z) * Math.sin(r));
-    return (turned > 150 ? 3 : turned > 60 ? 0.5 : -2) - (turned > 150 ? off : 0);
-  };
-}
-/** Leseplatz in einer Ecke: Sessel, Beistelltisch, Stehlampe. */
-function lounge(k: Kit, name: string): PlacedPiece[] | null {
-  const { p, pal } = k;
-  const s = (m: number): Suite => ({ corner: m > 0 ? 'start' : 'end', items: [it(armchair(pal), m * 0.75, 0.8, m * 45), it(floorLamp(pal), m * 0.23, 0.23), it(sideTable(pal), m * 1.27, 0.27, 0, true)] });
-  const m = p.rng() < 0.5 ? 1 : -1;
-  return p.atWall(name, [s(m), s(-m)], k.farFromDoor);
-}
-
 const SMALL_BATH = [['dusche', 'wc', 'becken'], ['wc', 'becken', 'dusche'], ['wc', 'dusche', 'becken'], ['becken', 'dusche', 'wc'], ['dusche', 'becken', 'wc'], ['becken', 'wc', 'dusche']] as const;
 function bad(k: Kit): void {
   const { p, pal, o } = k;
@@ -158,19 +95,6 @@ function bad(k: Kit): void {
   addLight(k, undefined, 0.22, 0.36);
 }
 
-const SOFA_DEPTH = 0.95;
-function sofaGroup(k: Kit, seats: number, tvW: number, dist: number, extraSeat: boolean): Suite {
-  const { pal } = k;
-  const tv = tvBoard(pal, tvW);
-  const s = sofa(pal, seats);
-  const sz = dist + s.d / 2;
-  const tz = dist - 0.45 - 0.3;
-  const lane = { ...tv, clear: [{ x: 0, z: tv.d / 2 + 0.35, w: tvW, d: 0.7 }] };
-  const items = [it(lane, 0, tv.d / 2), it(s, 0, sz, 180), it(rug(pal, s.w + 0.3, 1.9), 0, dist - 0.55, 0, true), it(coffeeTable(pal), 0, tz)];
-  if (extraSeat) items.push(it(armchair(pal), s.w / 2 + 0.15, tz - 0.15, -100, true));
-  items.push(it(sideTable(pal), s.w / 2 + 0.26, sz + 0.15, 0, true), it(floorLamp(pal), -s.w / 2 - 0.26, sz + 0.2, 0, true));
-  return { items };
-}
 function wohnzimmer(k: Kit): void {
   const { p, pal } = k;
   // Abstand TV-Board bis Sofavorderkante: Sofa an der Rückwand, in tiefen Räumen frei mit Gang (0,85 m) dahinter.
@@ -197,18 +121,6 @@ function wohnzimmer(k: Kit): void {
   addLight(k);
   decorate(k, p.area > 14 ? 2 : 1, 2);
 }
-/** Zwei Regale nebeneinander als ein Möbel. */
-function joinShelves(k: Kit, n: number): Piece {
-  const s = range(n).map(() => shelf(k.pal, 0.9, k.p.rng));
-  return { ...s[0], w: 0.9 * n, clear: [{ x: 0, z: s[0].d / 2 + 0.3, w: 0.9 * n, d: 0.6 }], parts: s.flatMap((q, i) => q.parts.map((part) => ({ ...part, pos: [part.pos[0] + (i - (n - 1) / 2) * 0.9, part.pos[1], part.pos[2]] as [number, number, number] }))) };
-}
-/** Gang hinter den Stühlen an einer Tischseite. */
-function withAisle(s: Suite): Suite {
-  const t = s.items[0];
-  const z = t.piece.d / 2 + 0.4 + 0.35;
-  return { ...s, items: [{ ...t, piece: { ...t.piece, clear: [{ x: 0, z, w: t.piece.w, d: 0.7 }, { x: 0, z: -z, w: t.piece.w, d: 0.7 }] } }, ...s.items.slice(1)] };
-}
-
 function kueche(k: Kit): void {
   const { p, pal } = k;
   const runs: Suite[] = [];
@@ -216,6 +128,7 @@ function kueche(k: Kit): void {
   const high = p.room.height >= 2.25;
   const most = p.area > 14 ? 7 : p.area > 8 ? 6 : 5;
   for (let n = most; n >= 3; n--) for (const up of high ? [true, false] : [false]) for (const f of [flip, !flip]) runs.push(single(kitchenRun(pal, n, up, f)));
+  for (let n = most; n >= 3; n--) for (const f of [flip, !flip]) runs.push(single(kitchenRun(pal, n, false, f, true)));
   const got = p.atWall('Küchenzeile', runs, (c) => k.corner(c) * 0.5 + k.farFromDoor(c) * 0.5 + wallLen(c) * 0.3);
   let islandAt: Anchor | undefined;
   if (got && p.area > 26) {
@@ -292,12 +205,12 @@ function restaurant(k: Kit): void {
   decorate(k, 0, 3);
 }
 
-const TEMPLATES: Record<TemplateName, (k: Kit) => void> = { hotelzimmer, bad, wohnzimmer, kueche, buero, restaurant };
+const TEMPLATES: Record<TemplateName, (k: Kit) => void> = { hotelzimmer, bad, wohnzimmer, kueche, buero, restaurant, ...HOME_TEMPLATES };
 
 /** „Küche“, „Büro“, „bathroom“ … → Vorlagenname (oder undefined). */
 export function templateName(raw: string): TemplateName | undefined {
   const s = raw.trim().toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
-  const alias: Record<string, TemplateName> = { badezimmer: 'bad', schlafzimmer: 'hotelzimmer', hotel: 'hotelzimmer', wohnen: 'wohnzimmer', office: 'buero', kitchen: 'kueche', bathroom: 'bad' };
+  const alias: Record<string, TemplateName> = { badezimmer: 'bad', hotel: 'hotelzimmer', wohnen: 'wohnzimmer', office: 'buero', kitchen: 'kueche', bathroom: 'bad', wc: 'bad', gaestebad: 'bad', gaestewc: 'bad', toilette: 'bad', bedroom: 'schlafzimmer', gaestezimmer: 'schlafzimmer', elternzimmer: 'schlafzimmer', kind: 'kinderzimmer', kinder: 'kinderzimmer', spielzimmer: 'kinderzimmer', essen: 'esszimmer', dining: 'esszimmer', diele: 'flur', eingang: 'flur', halle: 'flur', foyer: 'flur', galerie: 'flur', bibliothek: 'bibliothek', leseraum: 'bibliothek', waschkueche: 'hauswirtschaft', technik: 'hauswirtschaft', hwr: 'hauswirtschaft', gym: 'fitness', sport: 'fitness', musik: 'musikzimmer', kino: 'heimkino', arbeitszimmer: 'buero', homeoffice: 'buero', studio: 'buero', balkon: 'terrasse', dachterrasse: 'terrasse', veranda: 'terrasse' };
   return TEMPLATE_NAMES.find((n) => n === s) ?? (Object.hasOwn(alias, s) ? alias[s] : undefined);
 }
 
