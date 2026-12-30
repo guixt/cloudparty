@@ -189,7 +189,10 @@ export class WaterSurface {
           refr.refreshRate = opts.refract && this.kind === 'pond' ? 1 : 0;
         }
         this.real = mat;
-        this.mesh.material = mat;
+        // Erst wechseln, wenn der Shader fertig übersetzt ist: sonst fehlt die Fläche so lange und man sieht das dunkle Becken.
+        mat.forceCompilation(this.mesh, () => {
+          if (!this.disposed && this.real === mat) this.mesh.material = mat;
+        });
         this.applyWaves();
         this.applyColors(this.manager.daylight);
       } catch (error) {

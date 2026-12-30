@@ -1,4 +1,4 @@
-// Gut Lindenhof: großes Haus mit 25 Räumen auf drei Geschossen, Garage und Garten
+// Gut Lindenhof: großes Haus mit 27 Räumen auf drei Geschossen, Garage und Garten
 const fassade = param('fassade', '#e6d9bf', { label: 'Fassade' });
 const laeden = param('fensterläden', '#5d7a6e', { label: 'Fensterläden' });
 const dach = param('dach', 'walm', { options: ['walm', 'sattel', 'flach'], label: 'Dachform' });

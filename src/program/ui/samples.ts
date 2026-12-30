@@ -48,7 +48,7 @@ scatter(30, 0.8, { circle: [0, 0, 30] }, () => bush([0, 0], { flowers: pick(['#e
 `,
   },
   {
-    id: 'gutshaus', name: 'Gutshaus mit Garten', text: 'Drei Geschosse, 26 Räume, Pool, Teich, Spielplatz und Kamerafahrt; rund 5.000 Objekte.',
+    id: 'gutshaus', name: 'Gutshaus mit Garten', text: 'Drei Geschosse, 27 Räume, Pool, Teich, Spielplatz und Kamerafahrt; rund 5.000 Objekte.',
     source: gutshausRaw,
   },
 ];
