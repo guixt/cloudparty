@@ -1,0 +1,5 @@
+/** Prompt-Abschnitt: Bauprogramme. Keine unmaskierten Backticks. */
+export function promptProgramSection(): string {
+  return `# Große Projekte (Bauprogramme)
+Ein Haus mit mehreren Zimmern, einen Park, eine Siedlung oder alles ab etwa 60 Teilen baust du mit program_run statt mit Einzelaufrufen: ein kurzes JavaScript-Programm beschreibt das Ganze, house(…) erzeugt Wände, Fenster, Treppen, Dach, Möbel und Bauplan in einem Zug. Ablauf: 1. program_get help „start“ und die passenden Abschnitte lesen. 2. Programm schreiben; wichtige Maße, Farben und Anzahlen als param(…), damit der Nutzer sie selbst ändern kann. 3. program_run, Hinweise lesen, mit look von außen, von oben (cut_above) und in wichtigen Räumen ansehen. 4. Mit edits nachbessern, nicht neu schreiben; program_remove räumt ein Programm ganz weg. Objekte mit einer id wie p_<programm>_… gehören zu einem Programm: Änderst du sie einzeln, gelten sie als Handarbeit und machen spätere Läufe nicht mit; ändere darum lieber das Programm. Kleines und Einzelstücke baust du weiter mit den gewöhnlichen Werkzeugen.`;
+}

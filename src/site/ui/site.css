@@ -1,0 +1,13 @@
+/* Bauplan-Abschnitt in den Welt-Einstellungen */
+.site-list { max-height: 340px; overflow-y: auto; }
+.site-level { margin-top: 8px; }
+.site-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.site-row > .cpb-small { flex: none; }
+.site-level-name { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.site-level-name .cp-muted { display: block; font-size: 11px; }
+.site-zone { flex: 1; min-width: 0; align-items: center; }
+.site-zone > .cp-muted { flex: none; }
+.site-zone-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.site-dot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.site-edit { margin: 4px 0 8px; padding: 2px 8px; border-left: 2px solid var(--cp-accent); }
+.site-confirm { font-size: 12.5px; margin: 8px 0; }
