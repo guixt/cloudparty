@@ -12,6 +12,7 @@
 import { gameClock } from '../../core/clock';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector2, type Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
@@ -36,6 +37,28 @@ import {
   type Rgb,
   type WaterSize,
 } from './helpers';
+
+/**
+ * Läuft die Farbkorrektur als Nachbearbeitung, stehen in Spiegel- und Brechungsbild lineare Farben. Der Shader von Babylon
+ * kann sie umrechnen, seine beiden Schalter dafür fehlen aber in der Schlüsselliste (9.36) und kommen nie an: Himmel und
+ * Boden würden doppelt umgerechnet, jedes Wasser wird königsblau. Hier wird die Liste einmal je Teilnetz ergänzt.
+ */
+function useLinearTargets(mat: WaterMaterial): void {
+  const linear = mat.getScene().imageProcessingConfiguration.applyByPostProcess;
+  for (const t of [mat.reflectionTexture, mat.refractionTexture]) if (t) (t as RenderTargetTexture).gammaSpace = !linear;
+  if (!linear) return;
+  const done = new WeakSet<object>();
+  const ready = mat.isReadyForSubMesh.bind(mat);
+  mat.isReadyForSubMesh = (mesh, subMesh, useInstances) => {
+    const ok = ready(mesh, subMesh, useInstances);
+    const defines = subMesh.materialDefines;
+    if (!defines || done.has(defines)) return ok;
+    done.add(defines);
+    defines.rebuild();
+    defines.markAllAsDirty();
+    return ready(mesh, subMesh, useInstances);
+  };
+}
 
 const lin = (c: Rgb): Color3 => new Color3(Math.pow(c[0], 2.2), Math.pow(c[1], 2.2), Math.pow(c[2], 2.2));
 
@@ -158,6 +181,7 @@ export class WaterSurface {
         mat.maxSimultaneousLights = 4;
         const refl = mat.reflectionTexture;
         const refr = mat.refractionTexture;
+        useLinearTargets(mat);
         if (refl) refl.renderList = this.kind === 'sea' ? this.manager.seaList : this.manager.pondList;
         if (refr) {
           refr.renderList = opts.refract && this.kind === 'pond' ? this.manager.bedList : [];
@@ -195,7 +219,8 @@ export class WaterSurface {
     const deep = tintByDaylight(bedColor(color, depth), daylight);
     const m = this.real;
     if (m) {
-      m.waterColor = lin(tinted);
+      // Der Shader mischt im Gamma-Raum und rechnet erst das Ergebnis um: Farbe unverändert übergeben, sonst wird sie doppelt dunkel und blau.
+      m.waterColor = new Color3(...tinted);
       m.diffuseColor = Color3.White();
       const refr = m.refractionTexture;
       if (refr) refr.clearColor = new Color4(Math.pow(deep[0], 2.2), Math.pow(deep[1], 2.2), Math.pow(deep[2], 2.2), 1);

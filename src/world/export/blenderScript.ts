@@ -331,7 +331,7 @@ def main():
         except TypeError:
             continue
 
-    print("Cloudparty-Import fertig:", len(imported), "Objekte,", len(groups), "Gruppen,", len(level_colls), "Geschosse,", len(lights), "Lichter,", len(cameras), "Kamerafahrten,", animation["objects"] if animation else 0, "bewegte Objekte")
+    print("Cloudparty-Import fertig:", len({o["cp_id"] for o in imported}), "Objekte,", len(groups), "Gruppen,", len(level_colls), "Geschosse,", len(lights), "Lichter,", len(cameras), "Kamerafahrten,", animation["objects"] if animation else 0, "bewegte Objekte")
 
 main()
 `;

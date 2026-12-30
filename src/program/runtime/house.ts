@@ -107,6 +107,15 @@ export interface HouseSpec {
   /** Farbe der Fensterfaschen und des Bands zwischen den Geschossen; false = ohne. */
   trim?: string | false;
 }
+/** Alle erlaubten Angaben; der Typ hält die Listen vollständig. Ein Tippfehler bliebe sonst stumm. */
+const keys = <T>(o: Record<keyof T, 1>): string[] => Object.keys(o);
+const KEYS = {
+  house: keys<HouseSpec>({ name: 1, at: 1, rotY: 1, levels: 1, base: 1, facade: 1, plinth: 1, frames: 1, door: 1, wall: 1, roof: 1, roofColor: 1, pitch: 1, furnish: 1, style: 1, accent: 1, curtains: 1, chimney: 1, shutters: 1, trim: 1 }),
+  level: keys<LevelSpec>({ name: 1, height: 1, rooms: 1, doors: 1, stairs: 1, facade: 1 }),
+  room: keys<RoomSpec>({ name: 1, use: 1, rect: 1, open: 1, roof: 1, wall: 1, floor: 1, windows: 1, furnish: 1, style: 1, accent: 1, beds: 1, bath: 1, max: 1, curtains: 1 }),
+  stairs: keys<StairSpec>({ room: 1, kind: 1, width: 1, at: 1, rotY: 1 }),
+  door: keys<DoorSpec>({ kind: 1, side: 1, at: 1, width: 1, height: 1 }),
+};
 type Rect4 = [number, number, number, number];
 interface Room extends RoomSpec {
   key: string;
@@ -221,8 +230,20 @@ function onClick() {
 export const BUILTIN_SCRIPTS: readonly string[] = [DOOR_SCRIPT];
 
 export function createHouse(b: Builder, g: Basics, f: PieceApi) {
+  function known(o: unknown, kind: keyof typeof KEYS, where: string): void {
+    if (typeof o !== 'object' || o === null) return;
+    for (const k of Object.keys(o)) if (!KEYS[kind].includes(k)) b.warn(`${where}: „${k}“ ist unbekannt und wirkt nicht. Möglich: ${KEYS[kind].join(', ')}.`);
+  }
+
   function house(spec: HouseSpec) {
     if (typeof spec !== 'object' || spec === null || !Array.isArray(spec.levels) || spec.levels.length === 0) return fail('house: {name, at, rotY, levels: [{name, height, rooms: [{name, use, rect: [x0, z0, x1, z1]}], doors: [["Flur", "Bad"]]}], roof} erwartet.');
+    known(spec, 'house', 'house');
+    for (const l of spec.levels) {
+      known(l, 'level', `Geschoss „${l?.name ?? ''}“`);
+      known(l?.stairs, 'stairs', 'stairs');
+      for (const r of Array.isArray(l?.rooms) ? l.rooms : []) known(r, 'room', `Raum „${r?.name}“`);
+      for (const d of Array.isArray(l?.doors) ? l.doors : []) if (Array.isArray(d)) known(d[2], 'door', `Tür ${d[0]} – ${d[1]}`);
+    }
     if (spec.levels.length > 8) return fail('house: höchstens 8 Geschosse.');
     const title = spec.name ?? 'Haus';
     const roof = spec.roof ?? 'sattel';
@@ -275,6 +296,7 @@ export function createHouse(b: Builder, g: Basics, f: PieceApi) {
         if (q[2] - q[0] < 0.8 || q[3] - q[1] < 0.8) fail(`house: „${r.name}“ ist schmaler als 0,8 m.`);
         const use = r.use ?? r.name;
         const template = templateName(use) ?? templateName(use.replace(/[\s\d]+$/u, '')) ?? (r.open ? 'terrasse' : undefined);
+        if (!r.use && !template && r.furnish !== false && spec.furnish !== false) b.warn(`„${r.name}“ bleibt leer: use fehlt (z. B. wohnzimmer, bad, flur; 'leer' = absichtlich).`);
         if (r.use && !template && r.use !== 'leer') b.warn(`„${r.name}“: Für use „${r.use}“ gibt es keine Möblierung.`);
         return { ...r, key: r.name, r: q, template };
       });

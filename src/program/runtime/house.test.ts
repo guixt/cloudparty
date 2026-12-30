@@ -28,4 +28,27 @@ describe('house', () => {
     expect(r.entities.length).toBeGreaterThan(80);
     expect(new Set(r.keys).size).toBe(r.keys.length);
   });
+  const run = (source: string) => {
+    const out = runProgram({ program: 'h', source, values: {}, seed: 1, pos: [0, 0, 0], rotY: 0 });
+    if (!out.ok) throw new Error(out.error);
+    return out.result;
+  };
+  const small = (extra: string, room = '') => `house({ name: 'Haus', ${extra} levels: [{ rooms: [{ name: 'Stube', use: 'wohnzimmer', rect: [-4, -3, 4, 3] ${room} }], doors: [['Stube', 'aussen']] }] });`;
+  it('meldet unbekannte Angaben und Räume ohne Nutzung, statt still zu bleiben', () => {
+    expect(run(small('chimneys: false,', ', window: 2')).warnings.join(' ')).toMatch(/„chimneys“ ist unbekannt.*chimney.*„window“ ist unbekannt/);
+    expect(run("house({ levels: [{ rooms: [{ name: 'Turmzimmer', rect: [0, 0, 4, 4] }], doors: [['Turmzimmer', 'aussen']] }] });").warnings.join(' ')).toMatch(/Turmzimmer.*bleibt leer/);
+    expect(run(small('')).warnings).toEqual([]);
+  });
+  it('kann jede Dachform, jeden Stil und jede Drehung', () => {
+    for (const roof of ['sattel', 'walm', 'pult', 'flach']) for (const style of ['hell', 'natur', 'dunkel', 'farbig']) {
+      const r = run(small(`roof: '${roof}', style: '${style}', rotY: 37, at: [12, -7],`));
+      expect(r.entities.every((e) => [...e.transform.pos, ...e.transform.rot, ...e.transform.scale].every(Number.isFinite)), `${roof} ${style}`).toBe(true);
+    }
+  });
+  it('verständliche Fehler: Überschneidung, Tür ohne gemeinsame Wand, Treppe ohne Platz', () => {
+    const bad = (source: string) => { const o = runProgram({ program: 'h', source, values: {}, seed: 1, pos: [0, 0, 0], rotY: 0 }); return o.ok ? 'ok' : o.error; };
+    expect(bad("house({ levels: [{ rooms: [{ name: 'A', use: 'flur', rect: [0, 0, 4, 4] }, { name: 'B', use: 'bad', rect: [3, 0, 6, 4] }] }] });")).toMatch(/überschneiden sich.*Zeile 1/);
+    expect(bad("house({ levels: [{ rooms: [{ name: 'A', use: 'flur', rect: [0, 0, 4, 4] }, { name: 'B', use: 'bad', rect: [5, 0, 8, 4] }], doors: [['A', 'B']] }] });")).toMatch(/keine gemeinsame Wand/);
+    expect(bad("house({ levels: [{ rooms: [{ name: 'A', use: 'flur', rect: [0, 0, 2, 2] }], stairs: { room: 'A' } }, { rooms: [{ name: 'B', use: 'flur', rect: [0, 0, 2, 2] }] }] });")).toMatch(/Treppe passt nicht/);
+  });
 });

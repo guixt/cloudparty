@@ -210,8 +210,17 @@ const TEMPLATES: Record<TemplateName, (k: Kit) => void> = { hotelzimmer, bad, wo
 /** „Küche“, „Büro“, „bathroom“ … → Vorlagenname (oder undefined). */
 export function templateName(raw: string): TemplateName | undefined {
   const s = raw.trim().toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
-  const alias: Record<string, TemplateName> = { badezimmer: 'bad', hotel: 'hotelzimmer', wohnen: 'wohnzimmer', office: 'buero', kitchen: 'kueche', bathroom: 'bad', wc: 'bad', gaestebad: 'bad', gaestewc: 'bad', toilette: 'bad', bedroom: 'schlafzimmer', gaestezimmer: 'schlafzimmer', elternzimmer: 'schlafzimmer', kind: 'kinderzimmer', kinder: 'kinderzimmer', spielzimmer: 'kinderzimmer', essen: 'esszimmer', dining: 'esszimmer', diele: 'flur', eingang: 'flur', halle: 'flur', foyer: 'flur', galerie: 'flur', bibliothek: 'bibliothek', leseraum: 'bibliothek', waschkueche: 'hauswirtschaft', technik: 'hauswirtschaft', hwr: 'hauswirtschaft', gym: 'fitness', sport: 'fitness', musik: 'musikzimmer', kino: 'heimkino', arbeitszimmer: 'buero', homeoffice: 'buero', studio: 'buero', balkon: 'terrasse', dachterrasse: 'terrasse', veranda: 'terrasse' };
-  return TEMPLATE_NAMES.find((n) => n === s) ?? (Object.hasOwn(alias, s) ? alias[s] : undefined);
+  const alias: Record<string, TemplateName> = { salon: 'wohnzimmer', lounge: 'wohnzimmer', atelier: 'buero', speisekammer: 'hauswirtschaft', vorrat: 'hauswirtschaft', abstellraum: 'hauswirtschaft', waeschekammer: 'hauswirtschaft', korridor: 'flur', gang: 'flur', windfang: 'flur', badezimmer: 'bad', hotel: 'hotelzimmer', wohnen: 'wohnzimmer', office: 'buero', kitchen: 'kueche', bathroom: 'bad', wc: 'bad', gaestebad: 'bad', gaestewc: 'bad', toilette: 'bad', bedroom: 'schlafzimmer', gaestezimmer: 'schlafzimmer', elternzimmer: 'schlafzimmer', kind: 'kinderzimmer', kinder: 'kinderzimmer', spielzimmer: 'kinderzimmer', essen: 'esszimmer', dining: 'esszimmer', diele: 'flur', eingang: 'flur', halle: 'flur', foyer: 'flur', galerie: 'flur', bibliothek: 'bibliothek', leseraum: 'bibliothek', waschkueche: 'hauswirtschaft', technik: 'hauswirtschaft', hwr: 'hauswirtschaft', gym: 'fitness', sport: 'fitness', musik: 'musikzimmer', kino: 'heimkino', arbeitszimmer: 'buero', homeoffice: 'buero', studio: 'buero', balkon: 'terrasse', dachterrasse: 'terrasse', veranda: 'terrasse' };
+  const known = (n: string): TemplateName | undefined => TEMPLATE_NAMES.find((t) => t === n) ?? (Object.hasOwn(alias, n) ? alias[n] : undefined);
+  const exact = known(s);
+  if (exact) return exact;
+  // Zusammensetzungen und Zusätze: „Elternschlafzimmer“, „Gäste-WC“, „Kinderzimmer Mia“, „Fitnessraum“, „Bad oben“
+  const words = s.split(/[^a-z]+/).filter(Boolean);
+  for (const w of words) { const t = known(w) ?? known(w.replace(/(raum|zimmer|ecke|bereich)$/, '')); if (t) return t; }
+  const names = [...TEMPLATE_NAMES, ...Object.keys(alias)].filter((n) => n.length >= 5).sort((a, b) => b.length - a.length);
+  for (const w of words) { const n = names.find((x) => w.endsWith(x)) ?? names.find((x) => w.startsWith(x)); if (n) return known(n); }
+  // Kurze Grundwörter nur am Wortende: „Elternbad“, „Dachbad“
+  return words.some((w) => /(bad|wc)$/.test(w)) ? 'bad' : undefined;
 }
 
 /** Möbliert einen Raum. Gleicher Raum, gleiche Optionen und gleicher `seed` ergeben dasselbe Ergebnis. */

@@ -463,8 +463,10 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     const beforeTransforms = before ? new Map(before.order.map((id) => [id, start[id]?.transform])) : null;
     const beforeStates = before ? new Map(before.order.map((id) => [id, start[id]?.state])) : null;
     const outcome = await handler(input, ctx, counters);
-    if (before && (outcome.mutated || !outcome.ok)) stampAuthor(ctx, before.entities, undefined, !outcome.ok);
-    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || name === 'layout' || quiet) return outcome; // layout prüft selbst (Möbelabstände sind keine Spalten)
+    // Bauprogramme stempeln selbst und kennen ihre Durchdringungen (Balken in Wänden, Fenster in Laibungen).
+    const program = name.startsWith('program_');
+    if (before && !program && (outcome.mutated || !outcome.ok)) stampAuthor(ctx, before.entities, undefined, !outcome.ok);
+    if (!outcome.ok || !outcome.mutated || !beforeOrder || !beforeTransforms || !beforeStates || name === 'check_overlaps' || name === 'layout' || program || quiet) return outcome; // layout prüft selbst (Möbelabstände sind keine Spalten)
     // Nach dem Bauen: neue, verschobene oder umgeformte Objekte auf Überschneidungen, Spalten und Lage unter dem Boden prüfen.
     const after = ctx.store.getState();
     const changed: string[] = [];
@@ -485,7 +487,7 @@ export async function executeTool(name: string, rawInput: unknown, ctx: ToolCont
     if (notes.length === 0) return outcome;
     return { ...outcome, content: `${outcome.content}\n${notes.join('\n')}`, summary: result.total > 0 ? `${outcome.summary} (⚠ ${result.total} Überschneidung${result.total === 1 ? '' : 'en'})` : outcome.summary };
   } catch (error) {
-    if (before) stampAuthor(ctx, before.entities, undefined, true);
+    if (before && !name.startsWith('program_')) stampAuthor(ctx, before.entities, undefined, true);
     const message = error instanceof ToolError ? error.message : `Interner Fehler: ${(error as Error)?.message ?? 'unbekannt'}`;
     return { ok: false, content: message, summary: `${name} fehlgeschlagen: ${message}`.slice(0, 200), mutated: false };
   }

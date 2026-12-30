@@ -64,7 +64,9 @@ export class MotionRecorder {
 
   private read(n: TransformNode): Record<Kind, number[]> {
     const q = n.rotationQuaternion ?? Quaternion.FromEulerVector(n.rotation);
-    return { position: [n.position.x, n.position.y, n.position.z], rotation: [q.x, q.y, q.z, q.w], scaling: [n.scaling.x, n.scaling.y, n.scaling.z] };
+    // Gerundet gespeicherte Drehungen haben nicht genau Länge 1; ohne Normieren sähe jede davon wie eine Bewegung aus
+    const l = Math.hypot(q.x, q.y, q.z, q.w) || 1;
+    return { position: [n.position.x, n.position.y, n.position.z], rotation: [q.x / l, q.y / l, q.z / l, q.w / l], scaling: [n.scaling.x, n.scaling.y, n.scaling.z] };
   }
   sample(): void {
     for (const [id, node] of this.nodes) {

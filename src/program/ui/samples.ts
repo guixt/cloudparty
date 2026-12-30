@@ -1,4 +1,5 @@
 /** Vorlagen für neue Programme. */
+import gutshausRaw from './gutshaus.js?raw';
 import { PROGRAM_EXAMPLE } from '../docs';
 
 export interface Sample {
@@ -45,5 +46,9 @@ birds(5, [0, 11, 0], 12);
 scatter(baeume, 1.9, { circle: [0, 0, 32] }, () => tree(['laub', 'bluete', 'rund', 'birke']));
 scatter(30, 0.8, { circle: [0, 0, 30] }, () => bush([0, 0], { flowers: pick(['#e58fa8', '#ffffff', '#f2c14e']) }));
 `,
+  },
+  {
+    id: 'gutshaus', name: 'Gutshaus mit Garten', text: 'Drei Geschosse, 26 Räume, Pool, Teich, Spielplatz und Kamerafahrt; rund 5.000 Objekte.',
+    source: gutshausRaw,
   },
 ];

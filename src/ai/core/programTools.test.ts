@@ -28,6 +28,8 @@ describe('program_run', () => {
     expect(e.content).toMatch(/0 neu, 6 geändert/);
     expect((await t.run('program_run', { program: 'kleinereihe', at: [10, 0] })).content).toMatch(/6 geändert/);
     expect(getPrograms({ store: t.store })[0]).toMatchObject({ values: { anzahl: 6 }, pos: [10, 0, 0] });
+    expect(e.content).not.toContain('ACHTUNG');
+    expect(Object.values(t.store.getState().entities).filter((x) => x.id.startsWith('p_')).map((x) => x.meta?.by)).toEqual(Array(6).fill('programm:kleinereihe'));
     expect(t.confirm).not.toHaveBeenCalled();
   });
   it('meldet Fehler verständlich und ändert nichts', async () => {

@@ -179,3 +179,13 @@ describe('Grundriss-Geometrie', () => {
     expect(c[0] < 1.5 || c[1] < 1.5).toBe(true);
   });
 });
+
+describe('Vorlage aus dem Raumnamen', () => {
+  it('versteht Zusammensetzungen und Zusätze, rät aber nicht', () => {
+    const cases: [string, string | undefined][] = [
+      ['Küche', 'kueche'], ['Elternschlafzimmer', 'schlafzimmer'], ['Elternbad', 'bad'], ['Gäste-WC', 'bad'], ['Fitnessraum', 'fitness'], ['Kinderzimmer Mia', 'kinderzimmer'], ['Eingangshalle', 'flur'],
+      ['Galerie oben', 'flur'], ['Wohnküche', 'kueche'], ['Bad 2', 'bad'], ['Salon', 'wohnzimmer'], ['Dachterrasse', 'terrasse'], ['Schrankraum', undefined], ['Turmzimmer', undefined], ['Tresor', undefined],
+    ];
+    for (const [name, want] of cases) expect(templateName(name), name).toBe(want);
+  });
+});

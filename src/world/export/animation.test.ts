@@ -20,6 +20,7 @@ describe('Bewegungen für Blender', () => {
   it('merkt sich nur, was sich ändert, und füllt den Anfang auf', () => {
     const scene = new Scene(new NullEngine());
     const [a, b] = [new TransformNode('a', scene), new TransformNode('b', scene)];
+    b.rotationQuaternion = new Quaternion(0, 0.5123, 0, 0.8588); // gerundet, Länge nicht genau 1
     const nodes = new Map([['a', a], ['b', b]]);
     const rec = new MotionRecorder(nodes);
     for (let i = 0; i < 5; i++) {

@@ -60,8 +60,10 @@ function groupsOf(result: ProgramResult): string {
   // Gleichnamige (Bäume, Laternen) zusammenfassen
   const byName = new Map<string, { n: number; parts: number; id: string }>();
   for (const g of groups.values()) { const x = byName.get(g.name); if (x) { x.n++; x.parts += g.n; } else byName.set(g.name, { n: 1, parts: g.n, id: g.id }); }
-  const rows = [...byName].slice(0, 40).map(([name, x]) => `${name}${x.n > 1 ? ` ×${x.n}` : ` (${x.id})`}: ${x.parts} Teile`);
-  return `${rows.join('; ')}${byName.size > 40 ? `; … ${byName.size - 40} weitere` : ''}${single ? `; einzeln: ${single}` : ''}`;
+  // Türen stehen für sich; die größten Gruppen sagen am meisten
+  const all = [...byName].filter(([name]) => !/^(Tür|Glastür|Haustür|Flügeltür|Durchgang|Garagentor)\b/.test(name)).sort((a, b) => b[1].parts - a[1].parts);
+  const rows = all.slice(0, 24).map(([name, x]) => `${name}${x.n > 1 ? ` ×${x.n}` : ` (${x.id})`}: ${x.parts} Teile`);
+  return `${rows.join('; ')}${all.length > 24 ? `; … ${all.length - 24} weitere (get_world mit name_contains)` : ''}${single ? `; einzeln: ${single}` : ''}`;
 }
 function extent(result: ProgramResult): string {
   const lo = [Infinity, Infinity, Infinity];
